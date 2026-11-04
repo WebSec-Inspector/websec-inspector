@@ -223,7 +223,7 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
     duration = f'{max(0,int((finish-start).total_seconds()))} segundos' if start and finish else 'Não disponível'
     story += [field('Duração',duration),paragraph('Resumo', 'Heading2'),field('Total de achados',len(findings))]
     counts = Counter(f.get('severity','INFORMATIONAL') for f in findings)
-    data = [[paragraph('Severidade'),paragraph('Quantidade')]]
+    data = [[paragraph('Risco ZAP'),paragraph('Quantidade')]]
     for severity in ('CRITICAL','HIGH','MEDIUM','LOW','INFORMATIONAL'):
         data.append([paragraph(severity),paragraph(counts[severity])])
     summary=Table(data,colWidths=[330,145],repeatRows=1,hAlign='LEFT')
