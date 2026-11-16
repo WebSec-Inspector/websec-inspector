@@ -6,7 +6,7 @@ import {api} from '../../src/services/api';
 import ReportDownload from '../../src/components/ReportDownload';
 
 let http:MockAdapter;
-beforeEach(()=>{http=new MockAdapter(api,{onNoMatch:'throwException'});http.onGet('/scans/42/report/email').reply(200,{enabled:false,status:'NOT_REQUESTED',attemptCount:0,sentAt:null,nextAttemptAt:null,failureCode:null});});
+beforeEach(()=>{http=new MockAdapter(api,{onNoMatch:'throwException'});http.onGet('/scans/42/report/email').reply(200,{enabled:false,status:'NOT_REQUESTED',attemptCount:0,recipient:null,sentAt:null,nextAttemptAt:null,failureCode:null});});
 afterEach(()=>http.restore());
 
 test('failed PDF can retry independently without confirming or submitting a scan',async()=>{
