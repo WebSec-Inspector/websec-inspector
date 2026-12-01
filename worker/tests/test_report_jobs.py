@@ -73,3 +73,33 @@ class ReportJobsTests(unittest.TestCase):
         with self.conn.cursor() as cur:
             cur.execute('SELECT s.status,r.status,r.attempt_count FROM scans s JOIN reports r ON r.scan_id=s.id')
             self.assertEqual(('COMPLETED','FAILED',3),cur.fetchone())
+
+    def test_pdf_fingerprint_matches_findings_recomputed_from_database(self):
+        from psycopg2.extras import RealDictCursor
+        from worker.scan_jobs import claim_next, complete
+        from worker.zap_parser import parse_zap_alerts
+        from worker import report_service
+        from worker.report_jobs import process_next_report
+        import test_report_pdf
+        alerts = [{'alert': 'XSS <script>', 'risk': 'High', 'pluginId': '40012', 'method': 'POST',
+                   'url': 'https://example.invalid/a', 'cweid': '79', 'timestamp': '2026-01-02T03:04:05Z'},
+                  {'alert': 'Header', 'risk': 'Low', 'pluginId': '10038', 'alertRef': '10038-1',
+                   'method': 'GET', 'url': 'https://example.invalid/b', 'cweid': '693'}]
+        complete(self.conn, claim_next(self.conn), parse_zap_alerts(alerts))
+        captured, build_patch = test_report_pdf.capture_story()
+        with tempfile.TemporaryDirectory() as folder, patch('worker.report_service.REPORTS_DIR', folder), build_patch:
+            self.assertTrue(process_next_report(self.conn))
+        with self.conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute('SELECT * FROM findings WHERE scan_id=1')
+            rows = [dict(row) for row in reversed(cur.fetchall())]
+            cur.execute('SELECT status,pdf_url FROM reports WHERE scan_id=1')
+            report = cur.fetchone()
+        self.assertEqual('READY', report['status'])
+        self.assertEqual(2, len(rows))
+        text = '\n'.join(captured)
+        self.assertIn(report_service.findings_fingerprint(1, rows), text)
+        self.assertIn('Identificador da emissão: ' + report['pdf_url'], text)
+        for row in rows:
+            self.assertIn(f'ID do achado persistido: {row["id"]}', text)
+        self.assertIn('Regra ZAP (pluginId/alertRef): 10038-1', text)
+        self.assertIn('Horário do alerta ZAP (UTC): 2026-01-02T03:04:05+00:00', text)

@@ -10,9 +10,127 @@ from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, Tabl
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib import colors
 
+try:
+    from .zap_parser import RISK_LEVELS
+except ImportError:
+    from zap_parser import RISK_LEVELS
+
 log = logging.getLogger("report_service")
 
 REPORTS_DIR = os.getenv("REPORTS_DIR", "/data/reports")
+
+SEVERITY_ORDER = ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFORMATIONAL')
+FINGERPRINT_VERSION = 1
+
+
+# --- Rastreabilidade e reprodutibilidade (#29) -------------------------------
+# Funções puras: dependem apenas dos dados persistidos, nunca do horário de emissão.
+
+def _canonical_value(value):
+    """Serialização estável de um valor de coluna para a impressão digital."""
+    from datetime import date, datetime, timezone
+    from decimal import Decimal
+    if value is None or isinstance(value, (bool, str, int)):
+        return value
+    if isinstance(value, (float, Decimal)):
+        # 8.5 (double precision) e Decimal('8.50') resultam no mesmo texto.
+        return format(Decimal(str(value)).normalize(), 'f')
+    if isinstance(value, datetime):
+        if value.tzinfo is not None:
+            value = value.astimezone(timezone.utc)
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        return bytes(value).hex()
+    return str(value)
+
+
+def canonical_findings(scan_id, findings) -> bytes:
+    """JSON canônico (chaves ordenadas, achados ordenados por id) dos achados persistidos."""
+    import json
+    rows = [{str(k): _canonical_value(v) for k, v in dict(f).items()} for f in findings]
+    rows.sort(key=lambda row: (not isinstance(row.get('id'), int),
+                               row.get('id') if isinstance(row.get('id'), int) else 0,
+                               json.dumps(row, sort_keys=True, ensure_ascii=False)))
+    payload = {'version': FINGERPRINT_VERSION, 'scan_id': int(scan_id), 'findings': rows}
+    return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+
+
+def findings_fingerprint(scan_id, findings) -> str:
+    """SHA-256 hexadecimal sobre canonical_findings; recalculável a partir do banco."""
+    import hashlib
+    return hashlib.sha256(canonical_findings(scan_id, findings)).hexdigest()
+
+
+def classification_rows():
+    """Tabela risco ZAP -> severidade -> score aproximado, derivada de zap_parser.RISK_LEVELS."""
+    rows = [(risk.capitalize(), severity, f'{score:.1f}') for risk, (severity, score) in RISK_LEVELS.items()]
+    emitted = {severity for severity, _ in RISK_LEVELS.values()}
+    missing = [('Não emitido pelo ZAP', s, 'Não aplicável') for s in SEVERITY_ORDER if s not in emitted]
+    return missing + rows
+
+
+def executive_summary_lines(findings):
+    """Narrativa curta do resumo executivo, apenas com dados persistidos."""
+    from collections import Counter
+    if not findings:
+        return ['Nenhum achado foi persistido para esta varredura. A análise automatizada não registrou alertas, '
+                'o que não garante ausência de vulnerabilidades.']
+    counts = Counter(f.get('severity') or 'INFORMATIONAL' for f in findings)
+    highest = next((s for s in SEVERITY_ORDER if counts[s]), None) or sorted(counts)[0]
+    urls = {f.get('affected_url') for f in findings if f.get('affected_url')}
+    categories = Counter(f.get('owasp_category') or 'N/A' for f in findings)
+    top = sorted(categories.items(), key=lambda item: (-item[1], item[0]))[:3]
+    return [f'Foram registrados {len(findings)} achado(s) em {len(urls)} URL(s) afetada(s) distinta(s).',
+            f'Maior severidade encontrada: {highest} ({counts[highest]} achado(s)).',
+            'Categorias mais frequentes: ' + ', '.join(f'{name} ({count})' for name, count in top) + '.']
+
+
+def utc_isoformat(value):
+    """Datas com fuso são convertidas para UTC; a sessão do banco pode usar outro fuso."""
+    from datetime import datetime, timezone
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        value = value.astimezone(timezone.utc)
+    return value.isoformat() if hasattr(value, 'isoformat') else value
+
+
+def finding_trace_fields(finding):
+    """Identificadores de evidência ZAP e do registro persistido de um achado."""
+    stamp = utc_isoformat(finding.get('execution_timestamp'))
+    missing = 'Não registrado'
+    return [('ID do achado persistido', finding.get('id') if finding.get('id') is not None else missing),
+            ('Regra ZAP (pluginId/alertRef)', finding.get('zap_rule_id') or missing),
+            ('Método HTTP', finding.get('http_method') or missing),
+            ('Horário do alerta ZAP (UTC)', stamp or missing)]
+
+
+def classification_section(paragraph):
+    """Flowables da metodologia de classificação (mapeamento explícito)."""
+    data = [[paragraph('Risco ZAP'), paragraph('Severidade'), paragraph('Score aproximado (não CVSS)')]]
+    data += [[paragraph(c) for c in row] for row in classification_rows()]
+    table = Table(data, colWidths=[160, 150, 165], repeatRows=1, hAlign='LEFT')
+    table.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e2e8f0')),
+                               ('LINEBELOW',(0,0),(-1,0),1,colors.HexColor('#64748b')),
+                               ('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
+    return [paragraph('Metodologia de classificação', 'Heading3'),
+            paragraph('A severidade é derivada diretamente do risco atribuído pelo OWASP ZAP a cada alerta, '
+                      'conforme a tabela abaixo. O ZAP não emite risco crítico; a severidade CRITICAL não é '
+                      'atribuída automaticamente. O score é um valor fixo por nível de risco, não um cálculo CVSS.'),
+            Spacer(1,6), table]
+
+
+def traceability_section(scan_id, file_key, findings, paragraph):
+    """Flowables de rastreabilidade: emissão (linha de reports) e impressão digital dos achados."""
+    return [paragraph('Rastreabilidade e reprodutibilidade', 'Heading3'),
+            paragraph(f'Identificador da emissão: {file_key}'),
+            paragraph(f'Achados persistidos considerados: {len(findings)} (varredura {scan_id})'),
+            paragraph(f'Impressão digital SHA-256 dos achados (v{FINGERPRINT_VERSION}): '
+                      f'{findings_fingerprint(scan_id, findings)}'),
+            paragraph('A impressão digital é calculada sobre todas as colunas dos achados persistidos desta '
+                      'varredura, ordenados por id, em JSON canônico, e não depende do horário de emissão. '
+                      'Ela pode ser recalculada a partir do banco com report_service.findings_fingerprint; '
+                      'valores iguais indicam que o PDF reflete exatamente os achados registrados.')]
 
 
 def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, metadata=None, file_key=None) -> str:
@@ -44,7 +162,7 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
         return paragraph(f'{label}: {value if value is not None else "Não informado"}')
 
     def moment(value):
-        return value.isoformat() if hasattr(value,'isoformat') else value or 'Não informado'
+        return utc_isoformat(value) or 'Não informado'
 
     story = [paragraph('WebSec Inspector', 'Title'),
              paragraph('Relatório de segurança', 'Heading1'),
@@ -65,10 +183,13 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
     summary.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0),colors.HexColor('#e2e8f0')),
                                 ('LINEBELOW',(0,0),(-1,0),1,colors.HexColor('#64748b')),
                                 ('TOPPADDING',(0,0),(-1,-1),5),('BOTTOMPADDING',(0,0),(-1,-1),5)]))
+    story += [paragraph(line) for line in executive_summary_lines(findings)]
     story += [Spacer(1,10),summary,paragraph('Metodologia e limites', 'Heading2'),
               paragraph('Análise automatizada com OWASP ZAP. Os achados são indícios técnicos e precisam de validação humana. '
                         'A ausência de achados não garante ausência de vulnerabilidades. O score apresentado é aproximado, '
                         'derivado da classificação de risco; não é um cálculo CVSS validado. Evidências podem conter dados sensíveis.')]
+    story += classification_section(paragraph)
+    story += traceability_section(scan_id, key, findings, paragraph)
     if not findings:
         story.append(paragraph('A varredura foi concluída sem achados registrados.'))
     for index, finding in enumerate(findings,1):
@@ -77,6 +198,7 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
              ('Score aproximado (não CVSS)','cvss_score'),('Confiança','confidence'),
              ('URL afetada','affected_url'),('Parâmetro','affected_parameter'),('CWE','cwe_id'),('WASC','wasc_id')]:
             story.append(field(label,finding.get(key_name)))
+        story += [field(label, value) for label, value in finding_trace_fields(finding)]
         for title, key_name in [('Descrição','description'),('Evidência','evidence'),
                                 ('Recomendação','recommendation'),('Referência técnica','technical_reference')]:
             story.append(paragraph(title,'Heading3'))

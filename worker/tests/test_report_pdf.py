@@ -39,3 +39,114 @@ class ReportPdfTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'size'):
                     report_service.generate_pdf_report(1,'example.invalid',[],file_key='huge.pdf')
             self.assertEqual([],list(Path(folder).iterdir()))
+
+
+def story_texts(story):
+    """Texto simples de parágrafos e células de tabela do story (PDF comprimido não é legível)."""
+    texts = []
+    for flowable in story:
+        if hasattr(flowable, 'getPlainText'):
+            texts.append(flowable.getPlainText())
+        for row in getattr(flowable, '_cellvalues', ()):
+            texts.extend(story_texts(row))
+    return texts
+
+
+def capture_story():
+    """Patch de build que registra o story e ainda gera o PDF real."""
+    captured = []
+    real_build = report_service.SimpleDocTemplate.build
+    def build(doc, story, *args, **kwargs):
+        captured.extend(story_texts(story))
+        return real_build(doc, story, *args, **kwargs)
+    return captured, patch.object(report_service.SimpleDocTemplate, 'build', autospec=True, side_effect=build)
+
+
+def sample_findings():
+    from datetime import datetime, timezone
+    base = {'description': 'Descrição', 'recommendation': 'Corrigir', 'confidence': 'Medium',
+            'affected_parameter': None, 'evidence': '<b>x</b>', 'cwe_id': '79', 'wasc_id': '8',
+            'technical_reference': None, 'scan_id': 7}
+    return [
+        dict(base, id=11, title='XSS', owasp_category='CWE-79', severity='HIGH', cvss_score=8.5,
+             affected_url='https://example.invalid/a', zap_rule_id='40012', http_method='POST',
+             execution_timestamp=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)),
+        dict(base, id=12, title='Header', owasp_category='CWE-693', severity='LOW', cvss_score=3.0,
+             affected_url='https://example.invalid/a', zap_rule_id='10038-1', http_method='GET',
+             execution_timestamp=None),
+        dict(base, id=13, title='XSS 2', owasp_category='CWE-79', severity='MEDIUM', cvss_score=5.5,
+             affected_url='https://example.invalid/b', zap_rule_id=None, http_method=None,
+             execution_timestamp=None),
+    ]
+
+
+class FindingsFingerprintTests(unittest.TestCase):
+    def test_fingerprint_is_deterministic_and_independent_of_input_order(self):
+        findings = sample_findings()
+        first = report_service.findings_fingerprint(7, findings)
+        self.assertRegex(first, r'^[0-9a-f]{64}$')
+        self.assertEqual(first, report_service.findings_fingerprint(7, list(reversed(findings))))
+        reordered_keys = [dict(reversed(list(f.items()))) for f in findings]
+        self.assertEqual(first, report_service.findings_fingerprint(7, reordered_keys))
+
+    def test_fingerprint_changes_when_any_persisted_field_or_scan_changes(self):
+        from decimal import Decimal
+        findings = sample_findings()
+        original = report_service.findings_fingerprint(7, findings)
+        self.assertNotEqual(original, report_service.findings_fingerprint(8, findings))
+        for key, value in [('evidence', '<b>y</b>'), ('severity', 'MEDIUM'), ('id', 99),
+                           ('http_method', 'PUT'), ('cvss_score', 8.6), ('zap_rule_id', '40014')]:
+            changed = sample_findings()
+            changed[0][key] = value
+            self.assertNotEqual(original, report_service.findings_fingerprint(7, changed), key)
+        self.assertNotEqual(original, report_service.findings_fingerprint(7, findings[:2]))
+        # Mesma grandeza numérica em tipos diferentes não altera a impressão digital.
+        same = sample_findings()
+        same[0]['cvss_score'] = Decimal('8.50')
+        self.assertEqual(original, report_service.findings_fingerprint(7, same))
+
+    def test_fingerprint_does_not_depend_on_emission_time(self):
+        findings = sample_findings()
+        expected = report_service.findings_fingerprint(7, findings)
+        captured, build_patch = capture_story()
+        with tempfile.TemporaryDirectory() as folder, patch.object(report_service, 'REPORTS_DIR', folder), build_patch:
+            report_service.generate_pdf_report(7, 'example.invalid', findings, file_key='a.pdf')
+            report_service.generate_pdf_report(7, 'example.invalid', findings, file_key='b.pdf')
+        self.assertEqual(2, sum(expected in line for line in captured))
+
+
+class ReportContentTests(unittest.TestCase):
+    def test_pdf_contains_methodology_traceability_and_zap_identifiers(self):
+        findings = sample_findings()
+        captured, build_patch = capture_story()
+        with tempfile.TemporaryDirectory() as folder, patch.object(report_service, 'REPORTS_DIR', folder), build_patch:
+            path = report_service.generate_pdf_report(7, 'example.invalid', findings,
+                metadata={'status': 'COMPLETED'}, file_key='scan-7-token-abc.pdf')
+            self.assertTrue(Path(path).read_bytes().startswith(b'%PDF-'))
+        text = '\n'.join(captured)
+        fingerprint = report_service.findings_fingerprint(7, findings)
+        for expected in ['Identificador da emissão: scan-7-token-abc.pdf', fingerprint,
+                         'Metodologia de classificação', 'Não emitido pelo ZAP',
+                         'Foram registrados 3 achado(s) em 2 URL(s) afetada(s) distinta(s).',
+                         'Maior severidade encontrada: HIGH (1 achado(s)).',
+                         'Categorias mais frequentes: CWE-79 (2), CWE-693 (1).',
+                         'ID do achado persistido: 11', 'Regra ZAP (pluginId/alertRef): 40012',
+                         'Método HTTP: POST', 'Horário do alerta ZAP (UTC): 2026-01-02T03:04:05+00:00',
+                         'Regra ZAP (pluginId/alertRef): Não registrado', '<b>x</b>']:
+            self.assertIn(expected, text)
+        # Mapeamento vem da fonte única do parser.
+        from worker.zap_parser import RISK_LEVELS
+        for risk, (severity, score) in RISK_LEVELS.items():
+            self.assertIn(risk.capitalize(), captured)
+            self.assertIn(f'{score:.1f}', captured)
+        self.assertNotIn('CRITICAL', [severity for severity, _ in RISK_LEVELS.values()])
+
+    def test_zero_findings_summary_is_worded_without_claiming_safety(self):
+        captured, build_patch = capture_story()
+        with tempfile.TemporaryDirectory() as folder, patch.object(report_service, 'REPORTS_DIR', folder), build_patch:
+            report_service.generate_pdf_report(9, 'example.invalid', [], metadata={}, file_key='zero.pdf')
+        text = '\n'.join(captured)
+        self.assertIn('Nenhum achado foi persistido para esta varredura', text)
+        self.assertIn('não garante ausência de vulnerabilidades', text)
+        self.assertIn(report_service.findings_fingerprint(9, []), text)
+        self.assertNotIn('Maior severidade', text)
