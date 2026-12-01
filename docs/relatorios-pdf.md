@@ -26,7 +26,7 @@ O conteúdo inclui domínio, alvo inferido pelo comportamento atual do scanner, 
 
 O PDF é montado apenas com a varredura e os achados persistidos (`SELECT * FROM findings WHERE scan_id=... ORDER BY id`); nenhuma seção nova consulta o ZAP. Além do conteúdo acima, o relatório apresenta:
 
-- **Resumo executivo**: total de achados, número de URLs afetadas distintas, maior severidade encontrada e até três categorias OWASP mais frequentes. Sem achados, informa que nada foi persistido e que isso não garante ausência de vulnerabilidades.
+- **Resumo executivo**: total de achados, número de URLs afetadas distintas (ou aviso de que a URL não foi registrada), maior severidade encontrada (ou aviso de que só há achados INFORMATIONAL, sem risco classificado) e até três categorias mais frequentes. As categorias são os valores da coluna `owasp_category`, que hoje guardam identificadores CWE/WASC (por exemplo, `CWE-79`, `WASC-15`), e não categorias do OWASP Top 10; valores ausentes ou `N/A` ficam de fora. Sem achados, informa que nada foi persistido e que isso não garante ausência de vulnerabilidades.
 - **Metodologia de classificação**: tabela risco ZAP → severidade → score aproximado gerada a partir de `zap_parser.RISK_LEVELS` (fonte única). O ZAP não emite risco crítico; por isso CRITICAL aparece como "Não emitido pelo ZAP" e nunca é atribuída automaticamente. O score é fixo por nível de risco e não é CVSS.
 - **Identificadores por achado**: id do achado persistido, regra ZAP (`zap_rule_id`, pluginId/alertRef), método HTTP e horário do alerta ZAP em UTC. Achados legados sem esses dados exibem "Não registrado".
 - **Identificador da emissão**: o nome do arquivo (`scan-{id}-{token}.pdf`), igual a `reports.pdf_url` quando a tentativa publica o resultado; liga o PDF à linha de `reports`.
@@ -36,16 +36,33 @@ Horários com fuso são convertidos para UTC antes de impressos, independentemen
 
 ### Recalcular a impressão digital
 
-A impressão digital (versão 1) é o SHA-256 de um JSON canônico `{"findings": [...], "scan_id": N, "version": 1}`, com chaves ordenadas, sem espaços e UTF-8. Cada achado contém todas as colunas da linha persistida; os achados são ordenados por `id`; datas com fuso viram ISO 8601 em UTC; números decimais são normalizados (`8.5` e `8.50` são equivalentes). O horário de emissão não participa do cálculo, então emissões diferentes dos mesmos dados produzem o mesmo valor.
+Algoritmo da versão 1 (verificável sem o código do projeto):
+
+1. Leia todas as linhas de `findings` da varredura (`SELECT * FROM findings WHERE scan_id = N`), com todas as colunas.
+2. Converta cada linha em um objeto JSON cujas chaves são os nomes das colunas, com os valores codificados assim:
+   - `NULL` → `null`; booleano → `true`/`false`; texto → string JSON sem alteração.
+   - Número (inteiro, `double precision` ou `numeric`) → objeto `{"n": "<decimal>"}`, em que `<decimal>` é a representação decimal exata, sem expoente, sem zeros à direita na parte fracionária e sem ponto final; zero é `"0"`. Assim, `5`, `5.0` e `5.00` viram `{"n":"5"}`, `8.50` vira `{"n":"8.5"}`, e o texto `"5"` nunca colide com o número 5. Um `double precision` é lido pela sua representação decimal mais curta (a de `repr` em Python). NaN e infinitos viram `"NaN"`, `"Infinity"` ou `"-Infinity"` dentro de `{"n": ...}`.
+   - `timestamptz` → string ISO 8601 convertida para UTC (`2026-01-02T03:04:05+00:00`, com microssegundos quando houver); data/hora sem fuso → ISO 8601 sem conversão.
+   - Binário → hexadecimal minúsculo; qualquer outro tipo → seu texto.
+3. Ordene os achados por `id` crescente.
+4. Monte `{"findings": [...], "scan_id": N, "version": 1}` (aqui `scan_id` e `version` são inteiros JSON simples).
+5. Serialize em JSON com chaves ordenadas em todos os níveis, separadores `,` e `:` sem espaços, caracteres não ASCII escritos literalmente (sem sequências de escape Unicode) e codificação UTF-8.
+6. Calcule o SHA-256 desses bytes, em hexadecimal minúsculo.
+
+O horário de emissão, o fuso da sessão do banco e o contexto decimal do Python não participam do cálculo; emissões diferentes dos mesmos dados produzem o mesmo valor.
+
+Dentro do contêiner do worker, o Dockerfile copia `worker/` para `/app`, então o módulo é de nível superior (por exemplo, em `docker compose exec worker python`):
 
 ```python
 from psycopg2.extras import RealDictCursor
-from worker.report_service import findings_fingerprint
+from report_service import findings_fingerprint
 
 with conn.cursor(cursor_factory=RealDictCursor) as cur:
     cur.execute('SELECT * FROM findings WHERE scan_id=%s', (scan_id,))
     print(findings_fingerprint(scan_id, cur.fetchall()))
 ```
+
+A partir da raiz do repositório (desenvolvimento ou testes), o import é `from worker.report_service import findings_fingerprint`; o restante é igual.
 
 Valor igual ao impresso no PDF indica que o relatório corresponde exatamente aos achados registrados. Valor diferente indica que os achados foram alterados ou regravados depois da emissão, ou que o esquema de `findings` ganhou colunas novas (o cálculo usa todas as colunas). Nesse caso, gere o relatório novamente.
 

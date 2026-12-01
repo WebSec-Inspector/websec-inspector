@@ -115,6 +115,46 @@ class FindingsFingerprintTests(unittest.TestCase):
         self.assertEqual(2, sum(expected in line for line in captured))
 
 
+    def test_fingerprint_does_not_depend_on_decimal_context_precision(self):
+        import decimal
+        findings = sample_findings()
+        findings[0]['cvss_score'] = decimal.Decimal('8.123456789')
+        expected = report_service.findings_fingerprint(7, findings)
+        with decimal.localcontext() as context:
+            context.prec = 3
+            self.assertEqual(expected, report_service.findings_fingerprint(7, findings))
+        self.assertIn(b'{"n":"8.123456789"}', report_service.canonical_findings(7, findings))
+
+    def test_numbers_do_not_collide_with_text_and_equal_numbers_match(self):
+        from decimal import Decimal
+        def fingerprint(value):
+            return report_service.findings_fingerprint(7, [{'id': 1, 'value': value}])
+        self.assertNotEqual(fingerprint(5.0), fingerprint('5'))
+        self.assertNotEqual(fingerprint(5), fingerprint('5'))
+        self.assertNotEqual(fingerprint(True), fingerprint(1))
+        self.assertEqual(fingerprint(5), fingerprint(5.0))
+        self.assertEqual(fingerprint(5), fingerprint(Decimal('5.00')))
+
+
+class ExecutiveSummaryTests(unittest.TestCase):
+    def test_missing_urls_categories_and_informational_only_are_worded_accurately(self):
+        findings = [{'severity': 'INFORMATIONAL', 'owasp_category': 'N/A', 'affected_url': None},
+                    {'severity': 'INFORMATIONAL', 'owasp_category': None, 'affected_url': ''}]
+        text = '\n'.join(report_service.executive_summary_lines(findings))
+        self.assertIn('a URL afetada não foi registrada', text)
+        self.assertNotIn('0 URL', text)
+        self.assertIn('Não há achados com risco classificado', text)
+        self.assertNotIn('Maior severidade', text)
+        self.assertIn('Nenhum achado possui categoria (CWE/WASC) registrada.', text)
+
+    def test_na_category_is_excluded_from_top_categories(self):
+        findings = [{'severity': 'LOW', 'owasp_category': 'N/A', 'affected_url': 'https://e.invalid'}] * 3 + \
+                   [{'severity': 'MEDIUM', 'owasp_category': 'WASC-15', 'affected_url': 'https://e.invalid'}]
+        text = '\n'.join(report_service.executive_summary_lines(findings))
+        self.assertIn('Categorias (CWE/WASC) mais frequentes: WASC-15 (1).', text)
+        self.assertIn('Maior severidade encontrada: MEDIUM (1 achado(s)).', text)
+
+
 class ReportContentTests(unittest.TestCase):
     def test_pdf_contains_methodology_traceability_and_zap_identifiers(self):
         findings = sample_findings()
@@ -129,7 +169,7 @@ class ReportContentTests(unittest.TestCase):
                          'Metodologia de classificação', 'Não emitido pelo ZAP',
                          'Foram registrados 3 achado(s) em 2 URL(s) afetada(s) distinta(s).',
                          'Maior severidade encontrada: HIGH (1 achado(s)).',
-                         'Categorias mais frequentes: CWE-79 (2), CWE-693 (1).',
+                         'Categorias (CWE/WASC) mais frequentes: CWE-79 (2), CWE-693 (1).',
                          'ID do achado persistido: 11', 'Regra ZAP (pluginId/alertRef): 40012',
                          'Método HTTP: POST', 'Horário do alerta ZAP (UTC): 2026-01-02T03:04:05+00:00',
                          'Regra ZAP (pluginId/alertRef): Não registrado', '<b>x</b>']:

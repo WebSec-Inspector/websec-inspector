@@ -86,6 +86,10 @@ class ReportJobsTests(unittest.TestCase):
                   {'alert': 'Header', 'risk': 'Low', 'pluginId': '10038', 'alertRef': '10038-1',
                    'method': 'GET', 'url': 'https://example.invalid/b', 'cweid': '693'}]
         complete(self.conn, claim_next(self.conn), parse_zap_alerts(alerts))
+        # Sessão fora de UTC: exercita a conversão e a reprodutibilidade entre fusos.
+        with self.conn.cursor() as cur:
+            cur.execute("SET TimeZone='America/Sao_Paulo'")
+        self.conn.commit()
         captured, build_patch = test_report_pdf.capture_story()
         with tempfile.TemporaryDirectory() as folder, patch('worker.report_service.REPORTS_DIR', folder), build_patch:
             self.assertTrue(process_next_report(self.conn))
@@ -94,10 +98,15 @@ class ReportJobsTests(unittest.TestCase):
             rows = [dict(row) for row in reversed(cur.fetchall())]
             cur.execute('SELECT status,pdf_url FROM reports WHERE scan_id=1')
             report = cur.fetchone()
+            self.assertEqual(-3, rows[-1]['execution_timestamp'].utcoffset().total_seconds() // 3600)
+            cur.execute("SET TimeZone='UTC'")
+            cur.execute('SELECT * FROM findings WHERE scan_id=1')
+            utc_rows = [dict(row) for row in cur.fetchall()]
         self.assertEqual('READY', report['status'])
         self.assertEqual(2, len(rows))
         text = '\n'.join(captured)
         self.assertIn(report_service.findings_fingerprint(1, rows), text)
+        self.assertEqual(report_service.findings_fingerprint(1, rows), report_service.findings_fingerprint(1, utc_rows))
         self.assertIn('Identificador da emissão: ' + report['pdf_url'], text)
         for row in rows:
             self.assertIn(f'ID do achado persistido: {row["id"]}', text)

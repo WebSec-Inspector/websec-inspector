@@ -26,15 +26,30 @@ FINGERPRINT_VERSION = 1
 # --- Rastreabilidade e reprodutibilidade (#29) -------------------------------
 # Funções puras: dependem apenas dos dados persistidos, nunca do horário de emissão.
 
+def _canonical_number(value) -> str:
+    """Texto decimal exato, sem zeros à direita e sem depender do contexto decimal da thread."""
+    from decimal import Decimal
+    number = value if isinstance(value, Decimal) else Decimal(str(value))  # construtor é exato
+    if not number.is_finite():
+        return str(number)  # NaN, Infinity, -Infinity
+    text = format(number, 'f')  # formatação 'f' sem precisão não arredonda
+    if '.' in text:
+        text = text.rstrip('0').rstrip('.')
+    return '0' if text in ('-0', '') else text
+
+
 def _canonical_value(value):
-    """Serialização estável de um valor de coluna para a impressão digital."""
+    """Serialização estável de um valor de coluna para a impressão digital (versão 1).
+
+    Números viram {"n": "<decimal>"} para nunca colidir com textos: 5, 5.0 e
+    Decimal('5.00') -> {"n": "5"}; o texto '5' continua "5".
+    """
     from datetime import date, datetime, timezone
     from decimal import Decimal
-    if value is None or isinstance(value, (bool, str, int)):
+    if value is None or isinstance(value, (bool, str)):
         return value
-    if isinstance(value, (float, Decimal)):
-        # 8.5 (double precision) e Decimal('8.50') resultam no mesmo texto.
-        return format(Decimal(str(value)).normalize(), 'f')
+    if isinstance(value, (int, float, Decimal)):
+        return {'n': _canonical_number(value)}
     if isinstance(value, datetime):
         if value.tzinfo is not None:
             value = value.astimezone(timezone.utc)
@@ -49,11 +64,14 @@ def _canonical_value(value):
 def canonical_findings(scan_id, findings) -> bytes:
     """JSON canônico (chaves ordenadas, achados ordenados por id) dos achados persistidos."""
     import json
-    rows = [{str(k): _canonical_value(v) for k, v in dict(f).items()} for f in findings]
-    rows.sort(key=lambda row: (not isinstance(row.get('id'), int),
-                               row.get('id') if isinstance(row.get('id'), int) else 0,
-                               json.dumps(row, sort_keys=True, ensure_ascii=False)))
-    payload = {'version': FINGERPRINT_VERSION, 'scan_id': int(scan_id), 'findings': rows}
+    def row_key(row):
+        raw = row.get('id')
+        valid = isinstance(raw, int) and not isinstance(raw, bool)
+        return (not valid, raw if valid else 0, json.dumps(row['canonical'], sort_keys=True, ensure_ascii=False))
+    rows = [{'id': dict(f).get('id'),
+             'canonical': {str(k): _canonical_value(v) for k, v in dict(f).items()}} for f in findings]
+    rows.sort(key=row_key)
+    payload = {'version': FINGERPRINT_VERSION, 'scan_id': int(scan_id), 'findings': [r['canonical'] for r in rows]}
     return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
 
 
@@ -77,14 +95,30 @@ def executive_summary_lines(findings):
     if not findings:
         return ['Nenhum achado foi persistido para esta varredura. A análise automatizada não registrou alertas, '
                 'o que não garante ausência de vulnerabilidades.']
-    counts = Counter(f.get('severity') or 'INFORMATIONAL' for f in findings)
-    highest = next((s for s in SEVERITY_ORDER if counts[s]), None) or sorted(counts)[0]
+    # Mesmo padrão da tabela de severidades do relatório.
+    counts = Counter(f.get('severity', 'INFORMATIONAL') for f in findings)
     urls = {f.get('affected_url') for f in findings if f.get('affected_url')}
-    categories = Counter(f.get('owasp_category') or 'N/A' for f in findings)
-    top = sorted(categories.items(), key=lambda item: (-item[1], item[0]))[:3]
-    return [f'Foram registrados {len(findings)} achado(s) em {len(urls)} URL(s) afetada(s) distinta(s).',
-            f'Maior severidade encontrada: {highest} ({counts[highest]} achado(s)).',
-            'Categorias mais frequentes: ' + ', '.join(f'{name} ({count})' for name, count in top) + '.']
+    if urls:
+        lines = [f'Foram registrados {len(findings)} achado(s) em {len(urls)} URL(s) afetada(s) distinta(s).']
+    else:
+        lines = [f'Foram registrados {len(findings)} achado(s); a URL afetada não foi registrada.']
+    highest = next((s for s in SEVERITY_ORDER if counts[s]), None)
+    if highest is None:
+        lines.append('A severidade dos achados não foi registrada.')
+    elif highest == 'INFORMATIONAL':
+        lines.append(f'Não há achados com risco classificado; todos os {counts[highest]} achado(s) '
+                     'são INFORMATIONAL.')
+    else:
+        lines.append(f'Maior severidade encontrada: {highest} ({counts[highest]} achado(s)).')
+    categories = Counter(c for c in (str(f.get('owasp_category') or '').strip() for f in findings)
+                         if c and c.upper() != 'N/A')
+    if categories:
+        top = sorted(categories.items(), key=lambda item: (-item[1], item[0]))[:3]
+        lines.append('Categorias (CWE/WASC) mais frequentes: '
+                     + ', '.join(f'{name} ({count})' for name, count in top) + '.')
+    else:
+        lines.append('Nenhum achado possui categoria (CWE/WASC) registrada.')
+    return lines
 
 
 def utc_isoformat(value):
