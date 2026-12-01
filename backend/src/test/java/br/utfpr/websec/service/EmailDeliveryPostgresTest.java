@@ -100,6 +100,30 @@ class EmailDeliveryPostgresTest {
         http.perform(post(route).header("Authorization",login(u))).andExpect(status().isAccepted());
         assertEquals(0,jdbc.queryForObject("SELECT email_attempt_count FROM reports WHERE scan_id=?",Integer.class,id));
     }
+    @Test void attemptHistoryIsScopedReadOnlyAndExposesOnlySanitizedFields()throws Exception{
+        User manager=owner(User.Role.GERENTE,null),u=owner(User.Role.CLIENTE,manager),other=owner(User.Role.CLIENTE,null),admin=owner(User.Role.ADMINISTRADOR,null);
+        long id=ready(u);String route="/api/scans/"+id+"/report/email/attempts";
+        Long report=jdbc.queryForObject("SELECT id FROM reports WHERE scan_id=?",Long.class,id);
+        jdbc.update("""
+            INSERT INTO report_email_deliveries(report_id,scan_id,generation_version,pdf_key,attempt,recipient,status,failure_code,attempted_at)
+            VALUES (?,?,1,'scan-fixture.pdf',1,?,'RETRY','SMTP_UNAVAILABLE',now()-interval '1 minute'),
+                   (?,?,1,'scan-fixture.pdf',2,?,'SENT',NULL,now())
+            """,report,id,u.getEmail(),report,id,u.getEmail());
+        http.perform(get(route)).andExpect(status().isUnauthorized());
+        for(User actor:List.of(u,manager,admin)){
+            String body=http.perform(get(route).header("Authorization",login(actor))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+            var rows=json.readTree(body);
+            assertEquals(2,rows.size());
+            assertEquals("RETRY",rows.get(0).get("status").asText());
+            assertEquals("SMTP_UNAVAILABLE",rows.get(0).get("failureCode").asText());
+            assertEquals("SENT",rows.get(1).get("status").asText());
+            assertEquals(u.getEmail(),rows.get(1).get("recipient").asText());
+            assertFalse(body.contains("scan-fixture.pdf"));
+        }
+        http.perform(get(route).header("Authorization",login(other))).andExpect(status().isNotFound());
+        assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM report_email_deliveries WHERE report_id=?",Integer.class,report));
+    }
     @Test void missingPdfOrDeletedScanCannotRequestEmail()throws Exception{
         User u=owner(User.Role.CLIENTE,null);long id=ready(u);String route="/api/scans/"+id+"/report/email",auth=login(u);
         jdbc.update("UPDATE reports SET pdf_url='missing.pdf',email_status='SENDING' WHERE scan_id=?",id);

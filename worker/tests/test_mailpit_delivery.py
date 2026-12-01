@@ -47,4 +47,6 @@ class MailpitDeliveryTests(unittest.TestCase):
             with self.conn.cursor() as cur:
                 cur.execute("SELECT s.status,r.status,r.email_status,r.sent_at IS NOT NULL FROM reports r JOIN scans s ON s.id=r.scan_id")
                 self.assertEqual(('COMPLETED','READY','SENT',True),cur.fetchone())
+                cur.execute('SELECT attempt,status,recipient FROM report_email_deliveries')
+                self.assertEqual([(1,'SENT','job@example.invalid')],cur.fetchall())
             self.assertFalse(process_next_email(self.conn))

@@ -6,11 +6,12 @@ from pathlib import Path
 import uuid
 
 try:
-    from .email_service import enabled, send_pdf, DeliveryError
+    from .email_service import enabled, send_pdf, DeliveryError, config_errors
 except ImportError:
-    from email_service import enabled, send_pdf, DeliveryError
+    from email_service import enabled, send_pdf, DeliveryError, config_errors
 
 log = logging.getLogger(__name__)
+_config_logged = False
 
 
 @dataclass(frozen=True)
@@ -22,10 +23,23 @@ class EmailClaim:
     recipient: str
     token: str
     attempt: int
+    attempted_at: object = None
+
+
+def smtp_ready():
+    """Misconfiguration is operational, not a report failure: keep PENDING."""
+    global _config_logged
+    errors = config_errors()
+    if errors and not _config_logged:
+        log.error('Envio de relatórios por e-mail pausado; configuração SMTP inválida: %s', '; '.join(errors))
+    elif not errors and _config_logged:
+        log.info('Configuração SMTP válida; envio de relatórios por e-mail retomado')
+    _config_logged = bool(errors)
+    return not errors
 
 
 def claim_email(conn):
-    if not enabled():
+    if not enabled() or not smtp_ready():
         return None
     with conn:
         with conn.cursor() as cur:
@@ -44,8 +58,9 @@ def claim_email(conn):
             token = str(uuid.uuid4())
             cur.execute("""UPDATE reports SET email_status='SENDING',email_worker_token=%s,
                 email_lease_until=now()+interval '10 minutes',email_attempt_count=email_attempt_count+1,
-                email_recipient=%s,email_failure_code=NULL,email_next_attempt_at=NULL WHERE id=%s""",(token,row[4],row[0]))
-            return EmailClaim(*row[:5],token,row[5]+1)
+                email_recipient=%s,email_failure_code=NULL,email_next_attempt_at=NULL WHERE id=%s
+                RETURNING now()""",(token,row[4],row[0]))
+            return EmailClaim(*row[:5],token,row[5]+1,cur.fetchone()[0])
 
 
 def finish_email(conn, claim, error=None):
@@ -61,7 +76,15 @@ def finish_email(conn, claim, error=None):
                 AND pdf_url=%s AND status='READY'
                 RETURNING id""",(status,status,error.code if error else None,retry,60*claim.attempt,
                                    claim.report_id,claim.token,claim.file_key))
-            return cur.fetchone() is not None
+            if cur.fetchone() is None:
+                return False
+            # Audit only the attempt that still owned the lease. Codes are our
+            # sanitized vocabulary: no SMTP reply text, host or credential.
+            cur.execute("""INSERT INTO report_email_deliveries(report_id,scan_id,generation_version,pdf_key,
+                attempt,recipient,status,failure_code,attempted_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,COALESCE(%s,now()))""",
+                (claim.report_id,claim.scan_id,claim.version,claim.file_key,claim.attempt,claim.recipient,
+                 'RETRY' if retry else status,error.code if error else None,claim.attempted_at))
+            return True
 
 
 def process_next_email(conn):

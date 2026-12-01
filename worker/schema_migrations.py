@@ -136,6 +136,15 @@ def validate_schema(cur):
     required['verification_challenges']={'id':'uuid','user_id':'bigint','token':'character varying',
         'domain_id':'bigint','created_at':'timestamp with time zone'}
     not_null['verification_challenges']={'id','user_id','token','created_at'}
+    required['report_email_deliveries']={'id':'bigint','report_id':'bigint','scan_id':'bigint',
+        'generation_version':'integer','pdf_key':'character varying','attempt':'integer',
+        'recipient':'character varying','status':'character varying','failure_code':'character varying',
+        'attempted_at':'timestamp with time zone','finished_at':'timestamp with time zone'}
+    not_null['report_email_deliveries']={'id','report_id','scan_id','generation_version','pdf_key',
+        'attempt','recipient','status','attempted_at','finished_at'}
+    varchar_lengths={('scans','name'):120,('scans','failure_code'):64,
+        ('scans','target_url'):2048,('scans','submitted_url'):2048,
+        ('report_email_deliveries','status'):16,('report_email_deliveries','failure_code'):64}
     for table, columns in required.items():
         cur.execute('SELECT column_name,data_type,is_nullable,character_maximum_length,is_identity,column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s', (table,))
         actual = {row[0]: row[1:] for row in cur.fetchall()}
@@ -144,10 +153,7 @@ def validate_schema(cur):
                 raise RuntimeError(f'Incompatible schema type: {table}.{column}')
             if column in not_null[table] and actual[column][1] != 'NO':
                 raise RuntimeError(f'Incompatible schema nullable column: {table}.{column}')
-            expected_length = (120 if table == 'scans' and column == 'name'
-                               else 64 if table == 'scans' and column == 'failure_code'
-                               else 2048 if table == 'scans' and column in ('target_url', 'submitted_url')
-                               else 255)
+            expected_length = varchar_lengths.get((table, column), 255)
             if kind == 'character varying' and actual[column][2] != expected_length:
                 raise RuntimeError(f'Incompatible schema length: {table}.{column}')
             if table == 'domains' and column == 'is_active' and actual[column][4] != 'true':
@@ -172,7 +178,8 @@ def validate_schema(cur):
     needed |= {(table, 'f', (column,), target, ('id',)) for table, column, target in [
         ('users', 'manager_id', 'users'), ('domains', 'user_id', 'users'),
         ('scans', 'domain_id', 'domains'), ('findings', 'scan_id', 'scans'), ('reports', 'scan_id', 'scans'),
-        ('verification_challenges','user_id','users'),('verification_challenges','domain_id','domains')]}
+        ('verification_challenges','user_id','users'),('verification_challenges','domain_id','domains'),
+        ('report_email_deliveries','report_id','reports')]}
     if not needed.issubset(constraints):
         raise RuntimeError('Incompatible schema constraint: missing primary/unique/foreign key')
     validate_checks(cur)
