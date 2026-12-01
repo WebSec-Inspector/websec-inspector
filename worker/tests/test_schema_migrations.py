@@ -19,12 +19,16 @@ class MigrationManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "gap|prefix"):
             validate_history(manifest, [(2, manifest[1].checksum)])
 
-    def test_check_literals_reads_postgres_constraint_definitions(self):
-        from worker.schema_migrations import check_literals
+    def test_check_values_accepts_only_the_in_list_shape(self):
+        from worker.schema_migrations import check_values
         definition = ("CHECK (((role)::text = ANY ((ARRAY['CLIENTE'::character varying, "
-                      "'GERENTE'::character varying, 'O''BRIEN'::character varying])::text[])))")
-        self.assertEqual({'CLIENTE', 'GERENTE', "O'BRIEN"}, check_literals(definition))
-        self.assertEqual(set(), check_literals('CHECK ((attempt_count >= 0))'))
+                      "'GERENTE'::character varying])::text[])))")
+        self.assertEqual({'CLIENTE', 'GERENTE'}, check_values('role', definition))
+        self.assertIsNone(check_values('severity', definition))
+        self.assertIsNone(check_values('role', 'CHECK ((attempt_count >= 0))'))
+        self.assertIsNone(check_values('role', definition.replace('= ANY', '<> ALL')))
+        self.assertIsNone(check_values('role', definition.replace('(role)', '(lower((role)::text))')))
+        self.assertIsNone(check_values('role', definition.replace("'GERENTE'", "'CLIENTE'")))
 
 
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_DSN"), "TEST_POSTGRES_DSN not configured")
@@ -212,6 +216,21 @@ class SchemaMigrationTests(unittest.TestCase):
         self.conn.commit()
         self.assert_check_blocks_every_gate('findings.severity')
 
+    def test_inverted_role_check_with_same_literals_is_rejected(self):
+        self.migrate()
+        with self.conn.cursor() as cur:
+            cur.execute('ALTER TABLE users DROP CONSTRAINT users_role_check')
+            cur.execute("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role NOT IN ('CLIENTE','GERENTE','ADMINISTRADOR'))")
+        self.conn.commit()
+        self.assert_check_blocks_every_gate('users.role')
+
+    def test_multi_column_check_on_domain_column_is_rejected(self):
+        self.migrate()
+        with self.conn.cursor() as cur:
+            cur.execute("ALTER TABLE users ADD CONSTRAINT users_legacy_role CHECK (role IN ('USER','ADMIN') AND id > 0)")
+        self.conn.commit()
+        self.assert_check_blocks_every_gate('users.role')
+
     def test_missing_or_unvalidated_status_check_is_rejected(self):
         self.migrate()
         with self.conn.cursor() as cur:
@@ -240,16 +259,28 @@ class SchemaMigrationTests(unittest.TestCase):
                 for table in ('users', 'domains', 'scans', 'findings', 'reports', 'websec_schema_history'):
                     cur.execute(f'SELECT * FROM {table} ORDER BY 1')
                     rows[table] = cur.fetchall()
-                cur.execute('''SELECT t.relname,c.conname,pg_get_constraintdef(c.oid) FROM pg_constraint c
+                cur.execute('''SELECT t.relname,c.conname,pg_get_constraintdef(c.oid),c.convalidated FROM pg_constraint c
                     JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
                     WHERE n.nspname=current_schema() ORDER BY 1,2''')
                 rows['constraints'] = cur.fetchall()
+                cur.execute('SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname=current_schema() ORDER BY 1,2')
+                rows['indexes'] = cur.fetchall()
             self.conn.commit()
             return rows
 
         before = snapshot()
         self.assertEqual([], self.migrate())
         self.assertEqual(before, snapshot())
+        # The history gate makes the call above a no-op; also prove the
+        # repeatable domain migrations themselves leave populated data intact.
+        from worker.schema_migrations import migration_manifest
+        with self.conn.cursor() as cur:
+            for migration in migration_manifest():
+                if migration.version in (2, 3, 6):
+                    cur.execute(migration.sql)
+        self.conn.commit()
+        self.assertEqual(before, snapshot())
+        self.assertEqual([], self.migrate(check_only=True))
 
     def test_complete_legacy_with_wrong_type_or_missing_fk_is_rejected(self):
         self.legacy()

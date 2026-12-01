@@ -45,27 +45,41 @@ EXPECTED_CHECKS = {
 }
 
 
-def check_literals(definition):
-    """String literals of a pg_get_constraintdef() CHECK, e.g. {'LOW','HIGH'}."""
+def check_values(column, definition):
+    """Values of `column IN (...)` as PostgreSQL renders it, else None.
+
+    Only that exact shape is accepted: a NOT IN, a function applied to the
+    column or any other expression with the same literals is not a domain list.
+    """
     import re
-    return {value.replace("''", "'") for value in re.findall(r"'((?:[^']|'')*)'", definition)}
+    match = re.fullmatch(rf'CHECK \(\(\({re.escape(column)}\)::text = ANY '
+                         r'\(\(ARRAY\[(.*)\]\)::text\[\]\)\)\)', definition)
+    if not match:
+        return None
+    items = match.group(1).split(', ')
+    values = [re.fullmatch(r"'([A-Z_]+)'::character varying", item) for item in items]
+    if not all(values):
+        return None
+    result = [value.group(1) for value in values]
+    return set(result) if len(set(result)) == len(result) else None
 
 
 def validate_checks(cur):
-    cur.execute('''SELECT t.relname,a.attname,c.conname,pg_get_constraintdef(c.oid),c.convalidated
+    cur.execute('''SELECT t.relname,a.attname,cardinality(c.conkey),pg_get_constraintdef(c.oid),c.convalidated
         FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
         JOIN pg_namespace n ON n.oid=t.relnamespace
-        JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
-        WHERE n.nspname=current_schema() AND c.contype='c' AND cardinality(c.conkey)=1''')
+        JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)
+        WHERE n.nspname=current_schema() AND c.contype='c' ''')
     found = {}
-    for table, column, name, definition, validated in cur.fetchall():
-        found.setdefault((table, column), []).append((name, definition, validated))
+    for table, column, columns, definition, validated in cur.fetchall():
+        found.setdefault((table, column), []).append((columns, definition, validated))
     for (table, column), allowed in EXPECTED_CHECKS.items():
         checks = found.get((table, column), [])
-        # Exactly one validated CHECK with exactly the expected domain: a missing
-        # one admits invalid states, an extra or stale one rejects valid writes.
-        if (len(checks) != 1 or not checks[0][2]
-                or check_literals(checks[0][1]) != allowed):
+        # Exactly one validated single-column CHECK with exactly the expected
+        # domain. Missing admits invalid states; an extra, stale or multi-column
+        # CHECK touching the column can reject valid writes.
+        if (len(checks) != 1 or checks[0][0] != 1 or not checks[0][2]
+                or check_values(column, checks[0][1]) != allowed):
             raise RuntimeError(f'Incompatible schema check: {table}.{column}')
 
 

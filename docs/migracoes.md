@@ -20,7 +20,7 @@ SQLs históricos de `infra/migrations` continuam disponíveis para referência e
 
 ## Compatibilidade de domínio (CHECK)
 
-Tipos, nulabilidade e chaves não bastam: os incidentes de `users_role_check` e `findings_severity_check` ocorreram com o HTTP saudável enquanto um CHECK histórico rejeitava gravações válidas. Por isso a validação final (`migrate`, `--check` no início do worker e `--preflight` do deploy) também exige, para cada coluna abaixo, **exatamente um** CHECK de coluna única, validado (sem `NOT VALID`) e com exatamente estes valores:
+Tipos, nulabilidade e chaves não bastam: os incidentes de `users_role_check` e `findings_severity_check` ocorreram com o HTTP saudável enquanto um CHECK histórico rejeitava gravações válidas. Por isso a validação final (`migrate`, `--check` no início do worker e `--preflight` do deploy) também exige, para cada coluna abaixo, **exatamente um** CHECK que referencie a coluna, de coluna única, validado (sem `NOT VALID`), na forma `coluna IN (...)` (como o PostgreSQL a apresenta: `(coluna)::text = ANY (ARRAY[...])`) e com exatamente estes valores, sem repetição. `NOT IN`, função sobre a coluna ou CHECK de várias colunas que inclua a coluna também bloqueiam:
 
 | Coluna | Valores aceitos |
 |---|---|
