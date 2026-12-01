@@ -39,13 +39,34 @@ def smtp_ready():
 
 
 def claim_email(conn):
-    if not enabled() or not smtp_ready():
+    if not enabled():
         return None
+    ready = smtp_ready()
     with conn:
         with conn.cursor() as cur:
+            # A third attempt lost to a crash never reached finish_email: close it
+            # and record it in the history, timed from its claim (lease - 10 min).
+            cur.execute("""UPDATE reports r SET email_status='FAILED',email_failure_code='EMAIL_ATTEMPTS_EXHAUSTED',
+                email_worker_token=NULL,email_lease_until=NULL
+                FROM (SELECT id,email_lease_until FROM reports WHERE email_attempt_count>=3
+                      AND email_status='SENDING' AND email_lease_until<now() FOR UPDATE SKIP LOCKED) old
+                WHERE r.id=old.id
+                RETURNING r.id,r.scan_id,r.generation_version,r.pdf_url,r.email_attempt_count,
+                    COALESCE(r.email_recipient,''),old.email_lease_until-interval '10 minutes'""")
+            for swept in cur.fetchall():
+                cur.execute("""INSERT INTO report_email_deliveries(report_id,scan_id,generation_version,pdf_key,
+                    attempt,recipient,status,failure_code,attempted_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,'FAILED','EMAIL_ATTEMPTS_EXHAUSTED',%s)""",swept)
             cur.execute("""UPDATE reports SET email_status='FAILED',email_failure_code='EMAIL_ATTEMPTS_EXHAUSTED',
-                email_worker_token=NULL,email_lease_until=NULL WHERE email_attempt_count>=3 AND
-                (email_status='PENDING' OR (email_status='SENDING' AND email_lease_until<now()))""")
+                email_worker_token=NULL,email_lease_until=NULL WHERE email_attempt_count>=3 AND email_status='PENDING'""")
+            if not ready:
+                # Without a usable transport, an orphaned lease goes back to
+                # PENDING without counting an attempt, so the PDF is not stuck in
+                # SENDING (report regeneration refuses SENDING).
+                cur.execute("""UPDATE reports SET email_status='PENDING',email_worker_token=NULL,email_lease_until=NULL
+                    WHERE id IN (SELECT id FROM reports WHERE email_status='SENDING' AND email_lease_until<now()
+                                 AND email_attempt_count<3 FOR UPDATE SKIP LOCKED)""")
+                return None
             cur.execute("""SELECT r.id,r.scan_id,r.generation_version,r.pdf_url,u.email,r.email_attempt_count
                 FROM reports r JOIN scans s ON s.id=r.scan_id JOIN domains d ON d.id=s.domain_id JOIN users u ON u.id=d.user_id
                 WHERE r.status='READY' AND s.status='COMPLETED' AND s.deleted_at IS NULL AND r.email_attempt_count<3

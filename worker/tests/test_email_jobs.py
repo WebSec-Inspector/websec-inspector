@@ -183,3 +183,58 @@ class EmailJobsTests(unittest.TestCase):
                     self.assertEqual(('COMPLETED','PENDING',0),cur.fetchone())
             with patch('worker.email_jobs.send_pdf'):self.assertTrue(process_next_email(self.conn))
             self.assertEqual([(1,'SENT')],[row[:2] for row in self.attempts()])
+
+    def expire_lease(self,**columns):
+        sets=''.join(f',{name}=%({name})s' for name in columns)
+        with self.conn.cursor() as cur:
+            cur.execute("UPDATE reports SET email_lease_until=now()-interval '1 second'"+sets,columns)
+        self.conn.commit()
+
+    def test_orphaned_lease_is_released_without_counting_when_smtp_is_misconfigured(self):
+        from worker.email_jobs import claim_email
+        from worker.report_jobs import claim_report
+        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{**SMTP,'REPORT_EMAIL_ENABLED':'true','REPORTS_DIR':folder}),patch('worker.report_service.REPORTS_DIR',folder):
+            self.ready();self.assertIsNotNone(claim_email(self.conn))
+            self.expire_lease()  # worker died mid-send
+            with patch.dict(os.environ,{'SMTP_HOST':''}):
+                self.assertIsNone(claim_email(self.conn))
+            with self.conn.cursor() as cur:
+                cur.execute('SELECT email_status,email_attempt_count,email_worker_token,email_lease_until FROM reports')
+                self.assertEqual(('PENDING',1,None,None),cur.fetchone())
+                cur.execute("UPDATE reports SET status='PENDING'")  # regeneration requested
+            self.conn.commit()
+            self.assertEqual([],self.attempts())
+            self.assertIsNotNone(claim_report(self.conn))
+
+    def test_exhausted_orphaned_attempt_fails_and_is_audited_even_when_misconfigured(self):
+        from worker.email_jobs import claim_email
+        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{**SMTP,'REPORT_EMAIL_ENABLED':'true','REPORTS_DIR':folder}),patch('worker.report_service.REPORTS_DIR',folder):
+            self.ready();claim_email(self.conn)
+            with self.conn.cursor() as cur:
+                cur.execute("UPDATE reports SET email_attempt_count=3,email_lease_until=now()-interval '1 second' RETURNING email_lease_until+interval '1 second'")
+                lease=cur.fetchone()[0]
+            self.conn.commit()
+            with patch.dict(os.environ,{'SMTP_HOST':''}):
+                self.assertIsNone(claim_email(self.conn))
+            with self.conn.cursor() as cur:
+                cur.execute('SELECT s.status,r.status,r.email_status,r.email_failure_code FROM scans s JOIN reports r ON r.scan_id=s.id')
+                self.assertEqual(('COMPLETED','READY','FAILED','EMAIL_ATTEMPTS_EXHAUSTED'),cur.fetchone())
+                # Claim time is derived from the lease (lease - 10 min).
+                cur.execute("SELECT attempted_at=%s-interval '10 minutes'-interval '1 second' FROM report_email_deliveries",(lease,))
+                self.assertTrue(cur.fetchone()[0])
+            self.assertEqual([(3,'FAILED','EMAIL_ATTEMPTS_EXHAUSTED','job@example.invalid')],[row[:4] for row in self.attempts()])
+            self.assertIsNone(claim_email(self.conn))
+            self.assertEqual(1,len(self.attempts()))
+
+    def test_configuration_race_during_send_is_retried_not_failed(self):
+        from worker.email_jobs import process_next_email
+        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{**SMTP,'REPORT_EMAIL_ENABLED':'true','REPORTS_DIR':folder}),patch('worker.report_service.REPORTS_DIR',folder):
+            self.ready()
+            # Valid at claim time, invalid when send_pdf reloads it (real send_pdf).
+            with patch('worker.email_jobs.smtp_ready',return_value=True),patch.dict(os.environ,{'SMTP_HOST':''}),                    patch('worker.email_service.smtplib.SMTP') as smtp:
+                self.assertTrue(process_next_email(self.conn))
+                smtp.assert_not_called()
+            with self.conn.cursor() as cur:
+                cur.execute('SELECT email_status,email_attempt_count FROM reports')
+                self.assertEqual(('PENDING',1),cur.fetchone())
+            self.assertEqual([(1,'RETRY','SMTP_CONFIGURATION_INVALID')],[row[:3] for row in self.attempts()])

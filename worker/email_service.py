@@ -116,7 +116,9 @@ def config_errors():
 def validate_config():
     config, errors = _load()
     if errors:
-        raise DeliveryError('SMTP_CONFIGURATION_INVALID')
+        # The worker checks the configuration before claiming; a failure here is
+        # a race (e.g. secret file being rotated) and must not end the series.
+        raise DeliveryError('SMTP_CONFIGURATION_INVALID', retryable=True)
     return config
 
 

@@ -79,6 +79,7 @@ class EmailServiceTests(unittest.TestCase):
                 self.assertNotIn('inline-secret',' '.join(errors));self.assertNotIn('file-secret',' '.join(errors))
                 with self.assertRaises(DeliveryError) as raised:validate_config()
                 self.assertEqual('SMTP_CONFIGURATION_INVALID',raised.exception.code)
+                self.assertTrue(raised.exception.retryable)
             with patch.dict(os.environ,{'SMTP_TLS_MODE':'starttls','SMTP_USER':'mailer','SMTP_PASSWORD_FILE':str(Path(folder)/'missing')}):
                 self.assertTrue(config_errors())
             for broken in ({'SMTP_HOST':' '},{'SMTP_PORT':'x'},{'SMTP_TIMEOUT_SECONDS':'0'},{'SMTP_TLS_MODE':'ssl'},

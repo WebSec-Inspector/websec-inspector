@@ -118,11 +118,17 @@ class EmailDeliveryPostgresTest {
             assertEquals("RETRY",rows.get(0).get("status").asText());
             assertEquals("SMTP_UNAVAILABLE",rows.get(0).get("failureCode").asText());
             assertEquals("SENT",rows.get(1).get("status").asText());
-            assertEquals(u.getEmail(),rows.get(1).get("recipient").asText());
+            assertEquals(u.getEmail().substring(0,1)+"***@example.invalid",rows.get(1).get("recipient").asText());
+            assertFalse(body.contains(u.getEmail()));
             assertFalse(body.contains("scan-fixture.pdf"));
         }
         http.perform(get(route).header("Authorization",login(other))).andExpect(status().isNotFound());
         assertEquals(2,jdbc.queryForObject("SELECT count(*) FROM report_email_deliveries WHERE report_id=?",Integer.class,report));
+    }
+    @Test void recipientMaskKeepsOnlyFirstCharacterAndDomain(){
+        assertEquals("o***@example.invalid",ReportDeliveryService.maskRecipient("owner@example.invalid"));
+        assertEquals("***",ReportDeliveryService.maskRecipient("invalid"));
+        assertNull(ReportDeliveryService.maskRecipient(null));
     }
     @Test void missingPdfOrDeletedScanCannotRequestEmail()throws Exception{
         User u=owner(User.Role.CLIENTE,null);long id=ready(u);String route="/api/scans/"+id+"/report/email",auth=login(u);
