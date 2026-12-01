@@ -33,6 +33,42 @@ def validate_history(manifest, history):
             raise RuntimeError(f'Migration checksum mismatch at version {migration.version}')
 
 
+# Domain values each column must accept. A stale or extra CHECK (for example the
+# historical Hibernate USER/ADMIN role check) keeps HTTP healthy while every
+# write with a current value fails, so these are part of schema compatibility.
+EXPECTED_CHECKS = {
+    ('users', 'role'): {'CLIENTE', 'GERENTE', 'ADMINISTRADOR'},
+    ('findings', 'severity'): {'LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'INFORMATIONAL'},
+    ('scans', 'status'): {'PENDING_VERIFICATION', 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'},
+    ('reports', 'status'): {'PENDING', 'GENERATING', 'READY', 'FAILED'},
+    ('reports', 'email_status'): {'NOT_REQUESTED', 'PENDING', 'SENDING', 'SENT', 'FAILED'},
+}
+
+
+def check_literals(definition):
+    """String literals of a pg_get_constraintdef() CHECK, e.g. {'LOW','HIGH'}."""
+    import re
+    return {value.replace("''", "'") for value in re.findall(r"'((?:[^']|'')*)'", definition)}
+
+
+def validate_checks(cur):
+    cur.execute('''SELECT t.relname,a.attname,c.conname,pg_get_constraintdef(c.oid),c.convalidated
+        FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid
+        JOIN pg_namespace n ON n.oid=t.relnamespace
+        JOIN pg_attribute a ON a.attrelid=c.conrelid AND a.attnum=c.conkey[1]
+        WHERE n.nspname=current_schema() AND c.contype='c' AND cardinality(c.conkey)=1''')
+    found = {}
+    for table, column, name, definition, validated in cur.fetchall():
+        found.setdefault((table, column), []).append((name, definition, validated))
+    for (table, column), allowed in EXPECTED_CHECKS.items():
+        checks = found.get((table, column), [])
+        # Exactly one validated CHECK with exactly the expected domain: a missing
+        # one admits invalid states, an extra or stale one rejects valid writes.
+        if (len(checks) != 1 or not checks[0][2]
+                or check_literals(checks[0][1]) != allowed):
+            raise RuntimeError(f'Incompatible schema check: {table}.{column}')
+
+
 LEGACY_COLUMNS = {
     'users': {'id', 'email', 'password_hash', 'name', 'role', 'created_at'},
     'domains': {'id', 'user_id', 'hostname', 'verification_token', 'verified_at'},
@@ -121,6 +157,7 @@ def validate_schema(cur):
         ('verification_challenges','user_id','users'),('verification_challenges','domain_id','domains')]}
     if not needed.issubset(constraints):
         raise RuntimeError('Incompatible schema constraint: missing primary/unique/foreign key')
+    validate_checks(cur)
 
 
 def check_legacy(cur,tables,adopt_legacy):

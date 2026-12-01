@@ -19,6 +19,13 @@ class MigrationManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "gap|prefix"):
             validate_history(manifest, [(2, manifest[1].checksum)])
 
+    def test_check_literals_reads_postgres_constraint_definitions(self):
+        from worker.schema_migrations import check_literals
+        definition = ("CHECK (((role)::text = ANY ((ARRAY['CLIENTE'::character varying, "
+                      "'GERENTE'::character varying, 'O''BRIEN'::character varying])::text[])))")
+        self.assertEqual({'CLIENTE', 'GERENTE', "O'BRIEN"}, check_literals(definition))
+        self.assertEqual(set(), check_literals('CHECK ((attempt_count >= 0))'))
+
 
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_DSN"), "TEST_POSTGRES_DSN not configured")
 class SchemaMigrationTests(unittest.TestCase):
@@ -167,6 +174,82 @@ class SchemaMigrationTests(unittest.TestCase):
         self.conn.commit()
         with self.assertRaisesRegex(RuntimeError,'checksum'):
             preflight(self.conn)
+
+    def history(self):
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT version,checksum,applied_at FROM websec_schema_history ORDER BY version')
+            rows = cur.fetchall()
+        self.conn.commit()  # preflight must start its own read-only transaction
+        return rows
+
+    def assert_check_blocks_every_gate(self, column):
+        """Startup check, preflight and migrate all reject; nothing is written."""
+        from worker.schema_migrations import preflight
+        before = self.history()
+        with self.assertRaisesRegex(RuntimeError, f'check: {column}'):
+            self.migrate(check_only=True)
+        self.conn.rollback()
+        with self.assertRaisesRegex(RuntimeError, f'check: {column}'):
+            preflight(self.conn)
+        with self.assertRaisesRegex(RuntimeError, f'check: {column}'):
+            self.migrate()
+        self.assertEqual(before, self.history())
+
+    def test_stale_role_check_blocks_startup_preflight_and_migration(self):
+        # Incident class from #69: history is current, HTTP is healthy, but the
+        # historical Hibernate check rejects every current role on registration.
+        self.migrate()
+        with self.conn.cursor() as cur:
+            cur.execute('ALTER TABLE users DROP CONSTRAINT users_role_check')
+            cur.execute("ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('USER','ADMIN'))")
+        self.conn.commit()
+        self.assert_check_blocks_every_gate('users.role')
+
+    def test_extra_legacy_severity_check_alongside_current_one_is_rejected(self):
+        self.migrate()
+        with self.conn.cursor() as cur:
+            cur.execute("ALTER TABLE findings ADD CONSTRAINT findings_severity_legacy CHECK (severity IN ('LOW','MEDIUM','HIGH','CRITICAL'))")
+        self.conn.commit()
+        self.assert_check_blocks_every_gate('findings.severity')
+
+    def test_missing_or_unvalidated_status_check_is_rejected(self):
+        self.migrate()
+        with self.conn.cursor() as cur:
+            cur.execute('ALTER TABLE reports DROP CONSTRAINT reports_email_status_check')
+        self.conn.commit()
+        self.assert_check_blocks_every_gate('reports.email_status')
+        with self.conn.cursor() as cur:
+            cur.execute("ALTER TABLE reports ADD CONSTRAINT reports_email_status_check CHECK (email_status IN "
+                        "('NOT_REQUESTED','PENDING','SENDING','SENT','FAILED')) NOT VALID")
+        self.conn.commit()
+        self.assert_check_blocks_every_gate('reports.email_status')
+
+    def test_repeated_migration_on_populated_database_changes_nothing(self):
+        self.migrate()
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO users(email,password_hash,name,role,created_at) VALUES ('owner@example.invalid','hash','Owner','CLIENTE',now())")
+            cur.execute("INSERT INTO domains(user_id,hostname,verification_token,verified_at) VALUES (1,'example.invalid','token',now())")
+            cur.execute("INSERT INTO scans(domain_id,status,created_at,started_at,finished_at) VALUES (1,'COMPLETED',now(),now(),now())")
+            cur.execute("INSERT INTO findings(scan_id,owasp_category,description,cvss_score,severity,evidence) VALUES (1,'A05','keep',5.5,'MEDIUM','e')")
+            cur.execute("INSERT INTO reports(scan_id,pdf_url,status,email_status) VALUES (1,'scan-1.pdf','READY','SENT')")
+        self.conn.commit()
+
+        def snapshot():
+            with self.conn.cursor() as cur:
+                rows = {}
+                for table in ('users', 'domains', 'scans', 'findings', 'reports', 'websec_schema_history'):
+                    cur.execute(f'SELECT * FROM {table} ORDER BY 1')
+                    rows[table] = cur.fetchall()
+                cur.execute('''SELECT t.relname,c.conname,pg_get_constraintdef(c.oid) FROM pg_constraint c
+                    JOIN pg_class t ON t.oid=c.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+                    WHERE n.nspname=current_schema() ORDER BY 1,2''')
+                rows['constraints'] = cur.fetchall()
+            self.conn.commit()
+            return rows
+
+        before = snapshot()
+        self.assertEqual([], self.migrate())
+        self.assertEqual(before, snapshot())
 
     def test_complete_legacy_with_wrong_type_or_missing_fk_is_rejected(self):
         self.legacy()
