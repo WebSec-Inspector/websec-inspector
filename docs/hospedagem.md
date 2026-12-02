@@ -1,4 +1,6 @@
-# Hospedagem na AWS
+# Hospedagem  CI/CD
+
+## Hospedagem na AWS
 
 **Aplicação publicada:** [WebSec Inspector](https://18-225-177-140.sslip.io)
 
@@ -8,7 +10,7 @@ Abra o endereço em um navegador e crie sua conta pela tela de cadastro.
 A versão hospedada pode ser utilizada sem executar o Docker localmente.
 As varreduras continuam exigindo verificação de controle do domínio do alvo.
 
-## Infraestrutura
+### Infraestrutura
 
 A aplicação roda em uma instância Amazon EC2 na região Ohio (`us-east-2`),
 com Ubuntu Server 24.04 LTS e Docker Compose.
@@ -36,7 +38,7 @@ Se a instância for parada e iniciada novamente, o IP automático pode mudar;
 nesse caso, o link público, a configuração do servidor e o destino do deploy
 precisam ser atualizados pelos responsáveis pela infraestrutura.
 
-## CI/CD no GitHub
+### CI/CD no GitHub
 
 O workflow [CI/CD](../.github/workflows/ci-cd.yml) realiza:
 
@@ -75,7 +77,7 @@ O checkout não transfere o arquivo `.env` do servidor.
 arquivos `.env`, dumps do banco ou dados pessoais em commits, logs e capturas.
 Os exemplos do repositório devem usar somente placeholders.
 
-## Operação e monitoramento
+### Operação e monitoramento
 
 O bootstrap está em [`infra/production/bootstrap.sh`](../infra/production/bootstrap.sh)
 e o exemplo de configuração sem credenciais reais em
@@ -98,7 +100,7 @@ com `docker stats`; não existe coleta de RAM configurada no CloudWatch.
 Prometheus e Grafana são opcionais no ambiente local e não estão implantados
 nessa composição de produção.
 
-## Créditos e disponibilidade
+### Créditos e disponibilidade
 
 A hospedagem utiliza créditos temporários do Free account plan da AWS.
 Sua continuidade depende dos créditos disponíveis e do prazo do plano.
@@ -114,7 +116,7 @@ Referências oficiais: [EC2 Free Tier](https://docs.aws.amazon.com/AWSEC2/latest
 [Free account plan](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html),
 [EBS](https://aws.amazon.com/ebs/pricing/) e [IPv4](https://aws.amazon.com/vpc/pricing/).
 
-## Validações realizadas
+### Validações realizadas
 
 A publicação e uma atualização automática foram concluídas com sucesso em
 04/10/2026. HTTPS, páginas da aplicação, versão publicada, cadastro/login e
