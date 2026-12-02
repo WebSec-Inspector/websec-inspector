@@ -253,7 +253,7 @@ class SchemaMigrationTests(unittest.TestCase):
         with self.conn.cursor() as cur:
             cur.execute("INSERT INTO users(email,password_hash,name,role,created_at) VALUES ('owner@example.invalid','hash','Owner','CLIENTE',now())")
             cur.execute("INSERT INTO domains(user_id,hostname,verification_token,verified_at) VALUES (1,'example.invalid','token',now())")
-            cur.execute("INSERT INTO scans(domain_id,status,created_at,started_at,finished_at) VALUES (1,'COMPLETED',now(),now(),now())")
+            cur.execute("INSERT INTO scans(domain_id,status,target_url,created_at,started_at,finished_at) VALUES (1,'COMPLETED','https://example.invalid',now(),now(),now())")
             cur.execute("INSERT INTO findings(scan_id,owasp_category,description,cvss_score,severity,evidence) VALUES (1,'A05','keep',5.5,'MEDIUM','e')")
             cur.execute("INSERT INTO reports(scan_id,pdf_url,status,email_status) VALUES (1,'scan-1.pdf','READY','SENT')")
         self.conn.commit()

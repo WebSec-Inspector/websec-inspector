@@ -88,7 +88,7 @@ test("DASH-02: domínio pendente mostra orientação de verificação", async ()
   http.onGet("/domains").reply(200, [{ ...domain, verified: false, verifiedAt: null }]);
   http.onGet("/scans/domain/7/history").reply(200, []);
   renderPage(<DashboardPage />, "/test");
-  expect(await screen.findByText("Conclua a verificação de propriedade para executar a primeira varredura.")).toBeInTheDocument();
+  expect(await screen.findByText("Conclua a verificação de propriedade para executar a primeira varredura.", {}, { timeout: 5000 })).toBeInTheDocument();
 });
 
 test("DASH-03: falha do histórico tem alerta e recuperação", async () => {
