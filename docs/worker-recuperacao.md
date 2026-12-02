@@ -10,10 +10,10 @@ Em vez de adicionar outro outbox/dispatcher e Redis Streams, o próprio registro
 
 ## Posse, recuperação e persistência
 
-- Claim transacional com `FOR UPDATE SKIP LOCKED`, identificador aleatório por tentativa e lease de 60 segundos.
+- Claim transacional com `FOR UPDATE SKIP LOCKED`, identificador aleatório por tentativa e lease configurável por `WORKER_LEASE_SECONDS` (60 segundos por padrão).
 - Heartbeat antes das chamadas ao ZAP renova o lease. Posse expirada não pode ser renovada nem concluir a gravação.
 - Somente QUEUED elegível ou RUNNING com posse expirada é retomado; scans excluídos ou aguardando comprovação não entram no processamento.
-- No máximo três tentativas. Falhas transitórias têm espera de 30 segundos multiplicada pelo número da tentativa; dados inválidos falham sem repetição automática.
+- No máximo `WORKER_MAX_ATTEMPTS` tentativas (3 por padrão). Falhas transitórias têm espera de 30 segundos multiplicada pelo número da tentativa; dados inválidos falham sem repetição automática.
 - Achados e COMPLETED são confirmados na mesma transação, sob bloqueio e validação de posse. Tentativa antiga não pode sobrescrever resultados de uma retomada.
 - Após queda antes do commit de resultados, outro worker retoma após expirar o lease. Após commit, o scan COMPLETED não é selecionado novamente, mesmo com mensagem repetida.
 
@@ -35,4 +35,4 @@ Preservação da URL completa (#28), token/cancelamento de verificação (#66–
 
 Testes PostgreSQL descartáveis: trabalho sem Redis, queda de conexão, liberação do lock, retomada e troca de token, tentativa antiga rejeitada, limite de tentativas e rollback de resultados inválidos. Testes com API ZAP substituída: deadline, IDs explícitos e perda de posse. Testes do backend: notificação Redis indisponível preserva QUEUED. Nenhuma varredura em domínio externo é necessária para executar essa suíte.
 
-Antes da liberação, validar em staging a interrupção de um processo worker com scan controlado, a retomada no ZAP real e o scan seguinte. Não considerar testes simulados como prova dessa etapa integrada.
+O workflow [`staging-e2e.yml`](../.github/workflows/staging-e2e.yml) valida em runner descartável a interrupção de um processo worker com scan controlado, a expiração do lease, a retomada no ZAP real e o scan seguinte. O teste usa somente o fixture local do próprio workflow; não considera testes simulados como prova dessa etapa integrada.

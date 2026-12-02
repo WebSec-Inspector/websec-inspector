@@ -1,48 +1,37 @@
-// Opt-in: executa ZAP apenas contra este fixture local, nunca contra um alvo configurável.
-import http from 'node:http';
-import https from 'node:https';
+// Opt-in: executa ZAP apenas contra o fixture local, nunca contra um alvo configurável.
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
-import selfsigned from 'selfsigned';
 import { simpleParser } from 'mailparser';
 import pg from 'pg';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
+import { startFixture } from './fixture-server.mjs';
 
 assert.equal(process.env.QA_ALLOW_ACTIVE_LOCAL_SCAN, '1', 'Use QA_ALLOW_ACTIVE_LOCAL_SCAN=1 para testar exclusivamente o fixture local');
-const api = 'http://localhost:8080/api';
-const evidence = { at: new Date().toISOString(), target: 'host.docker.internal', stages: [], limits: [] };
-let publishedToken = '';
-let requests = 0;
-const page = (_req, res) => {
-  requests++;
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-  // Sem formulários, scripts, links externos ou estado persistente no alvo de teste.
-  res.end(`<!doctype html><html><head><title>QA fixture WebSec 52</title><meta name="websec-verification" content="${publishedToken}"></head><body><h1>Alvo local descartável de QA</h1></body></html>`);
-};
-const plain = http.createServer(page);
-const pem = selfsigned.generate([{ name: 'commonName', value: 'host.docker.internal' }], {
-  keySize: 2048, algorithm: 'sha256', days: 1,
-  extensions: [{ name: 'subjectAltName', altNames: [{ type: 2, value: 'host.docker.internal' }] }],
-});
-const tls = https.createServer({ cert: pem.cert, key: pem.private }, page);
-const listen = server => new Promise((yes, no) => { server.once('error', no); server.listen(server === plain ? 80 : 443, '0.0.0.0', yes); });
-const close = server => new Promise(yes => { if (server.listening) { server.close(yes); server.closeAllConnections(); } else yes(); });
+const api = process.env.QA_API_URL || 'http://localhost:8080/api';
+const evidence = { at: new Date().toISOString(), target: 'host.docker.internal', stages: [], limits: [], flow: 'local' };
+let fixture;
 
 async function request(method, path, body, token) {
-  const r = await fetch(`${api}${path}`, {
-    method, signal: AbortSignal.timeout(30000),
+  const response = await fetch(`${api}${path}`, {
+    method,
+    signal: AbortSignal.timeout(30000),
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-  const data = await r.json();
-  return { status: r.status, data };
+  const text = await response.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: response.status, data };
 }
-
 try {
-  await listen(plain);
-  await listen(tls);
-  evidence.stages.push({ stage: 'fixture', status: 'PASS', ports: [80, 443] });
+  fixture = await startFixture({
+    delayMs: Number(process.env.QA_FIXTURE_DELAY_MS || 0),
+    links: Number(process.env.QA_FIXTURE_LINKS || 24),
+  });
+  evidence.target = fixture.targetUrl;
+  evidence.stages.push({ stage: 'fixture', status: 'PASS', ports: [80, 443], delayMs: Number(process.env.QA_FIXTURE_DELAY_MS || 0) });
+
   const credentials = process.env.QA_CREDENTIALS_FILE
     ? JSON.parse(await readFile(process.env.QA_CREDENTIALS_FILE, 'utf8'))
     : { name: 'QA flow 52', email: `qa52-flow-${randomUUID()}@example.invalid`, password: `QA-${randomUUID()}!` };
@@ -50,23 +39,60 @@ try {
   assert.equal(auth.status, 200);
   const token = auth.data.token;
   evidence.stages.push({ stage: 'auth', status: 'PASS', account: credentials.email });
-  const created = await request('POST', '/scans', { url: 'https://host.docker.internal' }, token);
+
+  const challenge = await request('POST', '/verification-challenges', {}, token);
+  assert.equal(challenge.status, 200);
+  assert.match(challenge.data.token, /^websec-verify-/);
+  const currentChallenge = await request('GET', '/verification-challenges/current', undefined, token);
+  assert.equal(currentChallenge.status, 200);
+  assert.equal(currentChallenge.data.token, challenge.data.token);
+  evidence.stages.push({ stage: 'pre-generated-token', status: 'PASS', challengeId: challenge.data.id });
+
+  const created = await request('POST', '/scans', {
+    url: fixture.targetUrl,
+    verificationChallengeId: challenge.data.id,
+  }, token);
   assert.equal(created.status, 200);
   assert.equal(created.data.status, 'PENDING_VERIFICATION');
   evidence.scanId = created.data.id;
   evidence.stages.push({ stage: 'submit', status: 'PASS', scanId: created.data.id, scanStatus: created.data.status });
+
   const pending = await request('POST', `/scans/${evidence.scanId}/confirm-verification`, undefined, token);
   assert.equal(pending.status, 409);
   assert.equal(pending.data.code, 'VERIFICATION_PENDING');
   evidence.stages.push({ stage: 'unverified', status: 'PASS', httpStatus: pending.status, code: pending.data.code });
-  publishedToken = created.data.verificationToken;
+
+  // Publish the same pre-generated value after the pending proof check.
+  fixture.setToken(challenge.data.token);
   const confirmed = await request('POST', `/scans/${evidence.scanId}/confirm-verification`, undefined, token);
   assert.equal(confirmed.status, 200);
   assert.equal(confirmed.data.status, 'QUEUED');
   evidence.stages.push({ stage: 'verification', status: 'PASS', scanStatus: confirmed.data.status });
+
   const duplicate = await request('POST', `/scans/${evidence.scanId}/confirm-verification`, undefined, token);
-  assert.equal(duplicate.status, 409);
-  evidence.stages.push({ stage: 'duplicate-confirmation', status: 'PASS', httpStatus: duplicate.status });
+  assert.ok([200, 409].includes(duplicate.status));
+  if (duplicate.status === 200) assert.equal(duplicate.data.status, 'QUEUED');
+  if (duplicate.status === 409) assert.equal(duplicate.data.code, 'SCAN_STATE_CHANGED');
+  evidence.stages.push({ stage: 'idempotent-confirmation', status: 'PASS', httpStatus: duplicate.status });
+
+  const cancelled = await request('POST', '/scans', { url: fixture.targetUrl }, token);
+  assert.equal(cancelled.status, 200);
+  const cancellation = await request('POST', `/scans/${cancelled.data.id}/cancel-verification`, undefined, token);
+  assert.equal(cancellation.status, 200);
+  assert.equal(cancellation.data.status, 'CANCELLED');
+  const lateConfirmation = await request('POST', `/scans/${cancelled.data.id}/confirm-verification`, undefined, token);
+  assert.equal(lateConfirmation.status, 200);
+  assert.equal(lateConfirmation.data.status, 'CANCELLED');
+  evidence.stages.push({ stage: 'cancel-verification', status: 'PASS', scanId: cancelled.data.id, lateConfirmation: lateConfirmation.data.status });
+
+  const otherCredentials = { name: 'QA flow 52 other', email: `qa52-other-${randomUUID()}@example.invalid`, password: `QA-${randomUUID()}!` };
+  const otherAuth = await request('POST', '/auth/register', otherCredentials);
+  assert.equal(otherAuth.status, 200);
+  const forbiddenRead = await request('GET', `/scans/${evidence.scanId}`, undefined, otherAuth.data.token);
+  assert.ok([403, 404].includes(forbiddenRead.status));
+  const forbiddenCancel = await request('POST', `/scans/${cancelled.data.id}/cancel-verification`, undefined, otherAuth.data.token);
+  assert.ok([403, 404].includes(forbiddenCancel.status));
+  evidence.stages.push({ stage: 'authorization-negative', status: 'PASS', readStatus: forbiddenRead.status, cancelStatus: forbiddenCancel.status });
 
   const deadline = Date.now() + Number(process.env.QA_SCAN_TIMEOUT_MS || 240000);
   let current;
@@ -80,13 +106,13 @@ try {
       console.log(`Scan ${evidence.scanId}: ${previous}`);
     }
     if (['COMPLETED', 'FAILED'].includes(current.data.status)) break;
-    await new Promise(yes => setTimeout(yes, 3000));
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 3000));
   }
   assert.equal(current?.data.status, 'COMPLETED', `Processamento não concluiu: ${current?.data.status}`);
   evidence.stages.push({ stage: 'result', status: 'PASS', findings: current.data.findings.length });
+
   let domainId = current.data.domainId;
   if (!Number.isInteger(domainId) && process.env.QA_TEST_DATABASE === '1') {
-    // Consulta somente leitura, restrita ao scan e à conta QA desta execução.
     const db = new pg.Client({ host: 'localhost', port: 5432, database: 'websec', user: 'websec', password: process.env.QA_DB_PASSWORD || 'websec', connectionTimeoutMillis: 5000 });
     try {
       await db.connect();
@@ -96,35 +122,56 @@ try {
       evidence.stages.push({ stage: 'domainId-contract', status: 'FAIL', reason: 'domainId ausente na API; obtido por consulta somente leitura ao banco do próprio fixture QA.', domainId });
     } finally { await db.end(); }
   }
-  if (Number.isInteger(domainId)) {
-    const history = await request('GET', `/scans/domain/${domainId}/history`, undefined, token);
-    assert.equal(history.status, 200);
-    assert.ok(history.data.some(s => s.id === evidence.scanId));
-    evidence.stages.push({ stage: 'history', status: 'PASS', count: history.data.length });
-  } else {
-    evidence.stages.push({ stage: 'history', status: 'BLOCKED', reason: 'Resposta não inclui domainId; Dashboard sem consulta de histórico.' });
+  assert.ok(Number.isInteger(domainId), 'A API integrada precisa retornar domainId para o histórico');
+  const history = await request('GET', `/scans/domain/${domainId}/history`, undefined, token);
+  assert.equal(history.status, 200);
+  assert.ok(history.data.some(scan => scan.id === evidence.scanId));
+  evidence.stages.push({ stage: 'history', status: 'PASS', count: history.data.length });
+
+  const reportRequest = await request('POST', `/scans/${evidence.scanId}/report`, {}, token);
+  assert.equal(reportRequest.status, 202);
+  let report;
+  const reportDeadline = Date.now() + 60000;
+  while (Date.now() < reportDeadline) {
+    const response = await request('GET', `/scans/${evidence.scanId}/report`, undefined, token);
+    assert.equal(response.status, 200);
+    report = response.data;
+    if (['READY', 'FAILED', 'MISSING'].includes(report.status)) break;
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 1000));
+  }
+  assert.equal(report?.status, 'READY', `PDF não ficou disponível: ${report?.status}`);
+  const downloaded = await fetch(`${api}/scans/${evidence.scanId}/report/download`, {
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(30000),
+  });
+  assert.equal(downloaded.status, 200);
+  const pdfBytes = Buffer.from(await downloaded.arrayBuffer());
+  assert.equal(pdfBytes.subarray(0, 5).toString(), '%PDF-');
+  evidence.stages.push({ stage: 'report-download', status: 'PASS', pdfBytes: pdfBytes.length, pdfSha256: createHash('sha256').update(pdfBytes).digest('hex') });
+
+  if (process.env.QA_EXPECT_EMAIL === '1') {
+    let reportMessage;
+    let parsedReport;
+    const emailDeadline = Date.now() + 30000;
+    while (Date.now() < emailDeadline) {
+      const mail = await fetch('http://localhost:8025/api/v2/messages?limit=100', { signal: AbortSignal.timeout(5000) }).then(response => response.json());
+      for (const candidate of mail.items || []) {
+        const raw = await fetch(`http://localhost:8025/api/v1/messages/${encodeURIComponent(candidate.ID)}/download`, { signal: AbortSignal.timeout(5000) }).then(response => response.text());
+        const parsed = await simpleParser(raw);
+        if (parsed.subject?.includes(`#${evidence.scanId}`)) { reportMessage = candidate; parsedReport = parsed; break; }
+      }
+      if (reportMessage) break;
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 1000));
+    }
+    assert.ok(reportMessage, 'Relatório não chegou ao MailHog');
+    const attachment = parsedReport.attachments.find(item => item.contentType === 'application/pdf');
+    assert.ok(attachment, 'E-mail não contém anexo PDF');
+    assert.equal(attachment.content.subarray(0, 5).toString(), '%PDF-');
+    assert.equal(parsedReport.to?.text, credentials.email, 'Relatório foi entregue ao proprietário errado');
+    evidence.stages.push({ stage: 'report-mailhog', status: 'PASS', messageId: reportMessage.ID, subject: parsedReport.subject, pdfBytes: attachment.content.length, recipients: parsedReport.to?.text });
   }
 
-  // Worker marca COMPLETED antes de gerar PDF/enviar e-mail: aguarde o relatório separadamente.
-  let reportMessage;
-  let parsedReport;
-  const reportDeadline = Date.now() + 20000;
-  while (Date.now() < reportDeadline) {
-    const mail = await fetch('http://localhost:8025/api/v2/messages?limit=100', { signal: AbortSignal.timeout(5000) }).then(r => r.json());
-    for (const candidate of mail.items || []) {
-      const raw = await fetch(`http://localhost:8025/api/v1/messages/${encodeURIComponent(candidate.ID)}/download`, { signal: AbortSignal.timeout(5000) }).then(r => r.text());
-      const parsed = await simpleParser(raw);
-      if (parsed.subject?.includes(`scan #${evidence.scanId}`)) { reportMessage = candidate; parsedReport = parsed; break; }
-    }
-    if (reportMessage) break;
-    await new Promise(yes => setTimeout(yes, 1000));
-  }
-  assert.ok(reportMessage, 'Relatório não chegou ao MailHog em 20 segundos');
-  const pdf = parsedReport.attachments.find(a => a.contentType === 'application/pdf');
-  assert.ok(pdf, 'E-mail não contém anexo PDF');
-  assert.equal(pdf.content.subarray(0, 5).toString(), '%PDF-');
-  evidence.stages.push({ stage: 'report-mailhog', status: 'PASS', messageId: reportMessage.ID, subject: parsedReport.subject, pdfBytes: pdf.content.length, pdfSha256: createHash('sha256').update(pdf.content).digest('hex'), recipients: parsedReport.to?.text });
-  evidence.outcome = evidence.stages.some(s => ['BLOCKED', 'FAIL'].includes(s.status)) ? 'PARTIAL' : 'PASS';
+  evidence.outcome = evidence.stages.some(stage => ['BLOCKED', 'FAIL'].includes(stage.status)) ? 'PARTIAL' : 'PASS';
   if (evidence.outcome !== 'PASS') process.exitCode = 1;
 } catch (error) {
   evidence.outcome = 'FAIL';
@@ -132,8 +179,8 @@ try {
   process.exitCode = 1;
   console.error(error.message);
 } finally {
-  await Promise.all([close(plain), close(tls)]);
-  evidence.fixtureRequests = requests;
+  if (fixture) await fixture.close();
+  evidence.fixtureRequests = fixture?.getRequests?.() ?? 0;
   const dir = resolve(process.env.QA_ARTIFACT_DIR || 'qa/artifacts/local-flow-current');
   await mkdir(dir, { recursive: true });
   await writeFile(resolve(dir, 'results.json'), JSON.stringify(evidence, null, 2));

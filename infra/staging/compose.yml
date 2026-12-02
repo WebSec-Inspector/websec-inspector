@@ -1,0 +1,21 @@
+services:
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
+        APP_REVISION: ${APP_REVISION:-staging}
+    # Keep the direct port available for local diagnostics. The public entry
+    # point for this overlay is the Caddy service below.
+
+  caddy:
+    image: caddy:2.11.2-alpine
+    profiles: [staging]
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    volumes:
+      - ./infra/staging/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      backend: {condition: service_started}
+      frontend: {condition: service_started}

@@ -21,7 +21,8 @@ class ScanWorkerTests(unittest.TestCase):
         with patch.object(worker,'run_scan',side_effect=TimeoutError()), \
              patch.object(worker,'fail') as failed, patch.object(worker,'process_next_report') as pdf:
             worker.process_scan(self.conn,self.claim)
-        failed.assert_called_once_with(self.conn,self.claim,'SCAN_TIMEOUT',retryable=True)
+        failed.assert_called_once_with(self.conn,self.claim,'SCAN_TIMEOUT',retryable=True,
+                                      max_attempts=worker.MAX_ATTEMPTS)
         pdf.assert_not_called()
 
     def test_success_parses_alerts_and_completes_atomically(self):
