@@ -75,7 +75,7 @@ O `docker-compose.yml` define:
 
 ### Hospedagem na AWS
 
-A versão pública está disponível em [WebSec Inspector](https://18-225-177-140.sslip.io).
+A versão pública está disponível em [WebSec Inspector](https://52-14-137-110.sslip.io/login).
 Em produção, o [`infra/production/compose.yml`](../infra/production/compose.yml)
 executa oito serviços em uma instância Amazon EC2 com Ubuntu: Caddy, frontend,
 backend, worker, PostgreSQL, Redis, OWASP ZAP e Mailpit.

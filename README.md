@@ -8,7 +8,7 @@ As regras de perfis, ownership, escopo gerencial, endpoints administrativos e by
 
 ## Aplicação hospedada na AWS
 
-**Acesse: [WebSec Inspector](https://18-225-177-140.sslip.io)**
+**Acesse: [WebSec Inspector](https://52-14-137-110.sslip.io/login)**
 
 A aplicação está publicada em uma instância Amazon EC2 com Ubuntu e Docker Compose.
 O Caddy fornece HTTPS e encaminha as requisições para o frontend e a API;
@@ -124,7 +124,7 @@ docker compose up -d
 
 | Serviço | Endereço |
 |---|---|
-| Websec Inspector | https://18-225-177-140.sslip.io/login |
+| Websec Inspector | https://52-14-137-110.sslip.io/login |
 | Frontend | http://localhost:5173 |
 | Backend API | http://localhost:8080 |
 | Swagger UI | http://localhost:8080/swagger-ui.html |
