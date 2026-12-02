@@ -5,13 +5,15 @@
 
 ## Hospedagem na AWS
 
-**Aplicação publicada:** [WebSec Inspector](https://18-225-177-140.sslip.io)
+**Aplicação publicada:** [WebSec Inspector](https://52-14-137-110.sslip.io/login)
 
-**Atualizado em:** 04/10/2026
+**Ambiente atual:** instalação limpa em Ohio com painel, API e banco novo. Varreduras ativas desabilitadas.
+
+**Referência histórica da infraestrutura abaixo:** 04/10/2026
 
 Abra o endereço em um navegador e crie sua conta pela tela de cadastro.
 A versão hospedada pode ser utilizada sem executar o Docker localmente.
-As varreduras continuam exigindo verificação de controle do domínio do alvo.
+
 
 ### Infraestrutura
 
