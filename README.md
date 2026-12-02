@@ -21,7 +21,11 @@ A infraestrutura utiliza créditos temporários do plano gratuito da AWS; a cont
 da hospedagem depende da disponibilidade desses créditos. O endereço pode mudar
 se a instância for parada e iniciada novamente.
 
-Veja a [documentação da hospedagem e do CI/CD](docs/aws-cloud.md).
+Para uma alternativa sem cartão de crédito, o repositório também oferece um
+staging efêmero em GitHub Actions que executa o stack completo com Docker Compose,
+ZAP real e recuperação do worker. Veja [staging gratuito sem cartão](docs/github-actions-staging.md).
+
+Veja também a [documentação da hospedagem e do CI/CD](docs/hospedagem.md).
 
 ## Tecnologias
 

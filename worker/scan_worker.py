@@ -16,6 +16,8 @@ from scan_jobs import acquire_scanner, claim_next, complete, fail, heartbeat, Le
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("scan_worker")
 QUEUE_KEY = "scan-queue"
+LEASE_SECONDS = int(os.getenv("WORKER_LEASE_SECONDS", "60"))
+MAX_ATTEMPTS = int(os.getenv("WORKER_MAX_ATTEMPTS", "3"))
 DB_CONFIG = {
     "host": os.getenv("DB_HOST", "localhost"),
     "port": os.getenv("DB_PORT", "5432"),
@@ -47,7 +49,7 @@ def process_scan(conn, claim):
     log.info("Processing scan %s attempt %s",claim.scan_id,claim.attempt)
     try:
         target = fetch_scan_target(conn,claim.scan_id)
-        alerts = run_scan(target,lambda: heartbeat(conn,claim))
+        alerts = run_scan(target,lambda: heartbeat(conn,claim,lease_seconds=LEASE_SECONDS))
         findings = parse_zap_alerts(alerts)
         complete(conn,claim,findings)
     except LeaseLost:
@@ -59,7 +61,8 @@ def process_scan(conn, claim):
         conn.rollback()
         retryable = isinstance(exc,(TimeoutError,ConnectionError,URLError,psycopg2.OperationalError))
         try:
-            fail(conn,claim,'SCAN_TIMEOUT' if isinstance(exc,TimeoutError) else 'SCAN_ERROR',retryable=retryable)
+            fail(conn,claim,'SCAN_TIMEOUT' if isinstance(exc,TimeoutError) else 'SCAN_ERROR',
+                 retryable=retryable,max_attempts=MAX_ATTEMPTS)
         except LeaseLost:
             log.warning("Failure ignored for stale attempt %s",claim.scan_id)
         return
@@ -83,7 +86,7 @@ def main():
             if process_next_email(conn):
                 continue
             if acquire_scanner(conn):
-                claim = claim_next(conn)
+                claim = claim_next(conn,lease_seconds=LEASE_SECONDS,max_attempts=MAX_ATTEMPTS)
                 if claim is not None:
                     process_scan(conn,claim)
                     continue

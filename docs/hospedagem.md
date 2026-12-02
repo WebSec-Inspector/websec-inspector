@@ -1,5 +1,8 @@
 # Hospedagem  CI/CD
 
+> A AWS continua documentada como a publicação persistente histórica. Para QA,
+> demonstração e validação sem cartão, use o [staging efêmero em GitHub Actions](github-actions-staging.md).
+
 ## Hospedagem na AWS
 
 **Aplicação publicada:** [WebSec Inspector](https://18-225-177-140.sslip.io)

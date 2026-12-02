@@ -49,6 +49,8 @@ services:
       - api.addrs.addr.name=.*
       - -config
       - api.addrs.addr.regex=true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8090:8090"
     healthcheck:
@@ -103,6 +105,8 @@ services:
       WEBSEC_DEV_BYPASS_ENABLED: ${WEBSEC_DEV_BYPASS_ENABLED:-false}
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "8080:8080"
     volumes: [reports_data:/data/reports:ro]
@@ -139,8 +143,13 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-15}
       REPORT_FROM_EMAIL: ${REPORT_FROM_EMAIL:-reports@example.invalid}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
+      WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-3}
+      ZAP_SCAN_TIMEOUT_SECONDS: ${ZAP_SCAN_TIMEOUT_SECONDS:-900}
     volumes:
       - reports_data:/data/reports
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   frontend:
     build: ./frontend
