@@ -136,7 +136,7 @@ class FindingsFingerprintTests(unittest.TestCase):
     def test_numbers_do_not_collide_with_text_and_equal_numbers_match(self):
         from decimal import Decimal
         def fingerprint(value):
-            return report_service.findings_fingerprint(7, [{'id': 1, 'value': value}])
+            return report_service.findings_fingerprint(7, [{'id': 1, 'cvss_score': value}])
         self.assertNotEqual(fingerprint(5.0), fingerprint('5'))
         self.assertNotEqual(fingerprint(5), fingerprint('5'))
         self.assertNotEqual(fingerprint(True), fingerprint(1))
@@ -145,6 +145,18 @@ class FindingsFingerprintTests(unittest.TestCase):
 
 
 class ExecutiveSummaryTests(unittest.TestCase):
+    def test_findings_without_url_are_counted_separately(self):
+        findings = [{'severity': 'HIGH', 'affected_url': 'https://e.invalid'},
+                    {'severity': 'LOW', 'affected_url': None}, {'severity': 'LOW'}]
+        text = '\n'.join(report_service.executive_summary_lines(findings))
+        self.assertIn('Em 2 achado(s) a URL afetada não foi registrada.', text)
+
+    def test_column_outside_version_1_does_not_change_fingerprint(self):
+        findings = sample_findings()
+        extended = [dict(f, new_column='x') for f in findings]
+        self.assertEqual(report_service.findings_fingerprint(7, findings),
+                         report_service.findings_fingerprint(7, extended))
+
     def test_missing_urls_categories_and_informational_only_are_worded_accurately(self):
         findings = [{'severity': 'INFORMATIONAL', 'owasp_category': 'N/A', 'affected_url': None},
                     {'severity': 'INFORMATIONAL', 'owasp_category': None, 'affected_url': ''}]

@@ -38,7 +38,7 @@ Horários com fuso são convertidos para UTC antes de impressos, independentemen
 
 Algoritmo da versão 1 (verificável sem o código do projeto):
 
-1. Leia todas as linhas de `findings` da varredura (`SELECT * FROM findings WHERE scan_id = N`), com todas as colunas.
+1. Leia todas as linhas de `findings` da varredura (`SELECT * FROM findings WHERE scan_id = N`). Use somente as colunas da versão 1: `id`, `scan_id`, `owasp_category`, `description`, `cvss_score`, `severity`, `recommendation`, `title`, `confidence`, `affected_url`, `affected_parameter`, `evidence`, `cwe_id`, `wasc_id`, `technical_reference`, `execution_timestamp`, `zap_rule_id`, `http_method`.
 2. Converta cada linha em um objeto JSON cujas chaves são os nomes das colunas, com os valores codificados assim:
    - `NULL` → `null`; booleano → `true`/`false`; texto → string JSON sem alteração.
    - Número (inteiro, `double precision` ou `numeric`) → objeto `{"n": "<decimal>"}`, em que `<decimal>` é a representação decimal exata, sem expoente, sem zeros à direita na parte fracionária e sem ponto final; zero é `"0"`. Assim, `5`, `5.0` e `5.00` viram `{"n":"5"}`, `8.50` vira `{"n":"8.5"}`, e o texto `"5"` nunca colide com o número 5. Um `double precision` é lido pela sua representação decimal mais curta (a de `repr` em Python). NaN e infinitos viram `"NaN"`, `"Infinity"` ou `"-Infinity"` dentro de `{"n": ...}`.
@@ -64,7 +64,7 @@ with conn.cursor(cursor_factory=RealDictCursor) as cur:
 
 A partir da raiz do repositório (desenvolvimento ou testes), o import é `from worker.report_service import findings_fingerprint`; o restante é igual.
 
-Valor igual ao impresso no PDF indica que o relatório corresponde exatamente aos achados registrados. Valor diferente indica que os achados foram alterados ou regravados depois da emissão, ou que o esquema de `findings` ganhou colunas novas (o cálculo usa todas as colunas). Nesse caso, gere o relatório novamente.
+Valor igual ao impresso no PDF indica que as colunas da versão 1 dos achados não mudaram no banco desde a emissão. Não prova que o arquivo PDF está íntegro (o texto pode ser editado mantendo o valor impresso) e não cobre domínio, alvo, estado ou horários da varredura. Valor diferente indica que os achados foram alterados ou regravados depois da emissão; nesse caso, gere o relatório novamente. Colunas novas em `findings` ficam fora da versão 1; incluí-las exige uma nova versão.
 
 O envio automático para destinatário de teste foi retirado do caminho de conclusão; a entrega real e rastreável por proprietário depende da etapa T5 (#31/#23). Esta PR não comprova envio de e-mail externo.
 

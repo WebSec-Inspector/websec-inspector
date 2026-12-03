@@ -21,6 +21,11 @@ REPORTS_DIR = os.getenv("REPORTS_DIR", "/data/reports")
 
 SEVERITY_ORDER = ('CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'INFORMATIONAL')
 FINGERPRINT_VERSION = 1
+# Colunas cobertas pela versão 1. Mudar esta lista exige incrementar FINGERPRINT_VERSION.
+FINGERPRINT_V1_COLUMNS = frozenset((
+    'id', 'scan_id', 'owasp_category', 'description', 'cvss_score', 'severity', 'recommendation',
+    'title', 'confidence', 'affected_url', 'affected_parameter', 'evidence', 'cwe_id', 'wasc_id',
+    'technical_reference', 'execution_timestamp', 'zap_rule_id', 'http_method'))
 
 
 # --- Rastreabilidade e reprodutibilidade (#29) -------------------------------
@@ -69,7 +74,8 @@ def canonical_findings(scan_id, findings) -> bytes:
         valid = isinstance(raw, int) and not isinstance(raw, bool)
         return (not valid, raw if valid else 0, json.dumps(row['canonical'], sort_keys=True, ensure_ascii=False))
     rows = [{'id': dict(f).get('id'),
-             'canonical': {str(k): _canonical_value(v) for k, v in dict(f).items()}} for f in findings]
+             'canonical': {k: _canonical_value(v) for k, v in dict(f).items()
+                           if k in FINGERPRINT_V1_COLUMNS}} for f in findings]
     rows.sort(key=row_key)
     payload = {'version': FINGERPRINT_VERSION, 'scan_id': int(scan_id), 'findings': [r['canonical'] for r in rows]}
     return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
@@ -102,6 +108,9 @@ def executive_summary_lines(findings):
         lines = [f'Foram registrados {len(findings)} achado(s) em {len(urls)} URL(s) afetada(s) distinta(s).']
     else:
         lines = [f'Foram registrados {len(findings)} achado(s); a URL afetada não foi registrada.']
+    without_url = sum(1 for f in findings if not f.get('affected_url'))
+    if urls and without_url:
+        lines.append(f'Em {without_url} achado(s) a URL afetada não foi registrada.')
     highest = next((s for s in SEVERITY_ORDER if counts[s]), None)
     if highest is None:
         lines.append('A severidade dos achados não foi registrada.')
@@ -161,10 +170,11 @@ def traceability_section(scan_id, file_key, findings, paragraph):
             paragraph(f'Achados persistidos considerados: {len(findings)} (varredura {scan_id})'),
             paragraph(f'Impressão digital SHA-256 dos achados (v{FINGERPRINT_VERSION}): '
                       f'{findings_fingerprint(scan_id, findings)}'),
-            paragraph('A impressão digital é calculada sobre todas as colunas dos achados persistidos desta '
+            paragraph('A impressão digital é calculada sobre as colunas da versão 1 dos achados persistidos desta '
                       'varredura, ordenados por id, em JSON canônico, e não depende do horário de emissão. '
                       'Ela pode ser recalculada a partir do banco com report_service.findings_fingerprint; '
-                      'valores iguais indicam que o PDF reflete exatamente os achados registrados.')]
+                      'valores iguais indicam que essas colunas não mudaram no banco desde a emissão. Ela não autentica '
+                      'o arquivo PDF nem cobre domínio, alvo, estado ou horários da varredura.')]
 
 
 def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, metadata=None, file_key=None) -> str:
@@ -231,7 +241,7 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
         story.append(paragraph('A varredura foi concluída sem achados registrados.'))
     for index, finding in enumerate(findings,1):
         story += [paragraph(f'{index}. {finding.get("title") or finding.get("owasp_category") or "Achado"}','Heading2')]
-        for label, key_name in [('Categoria OWASP','owasp_category'),('Severidade','severity'),
+        for label, key_name in [('Categoria (CWE/WASC)','owasp_category'),('Severidade','severity'),
              ('Score aproximado (não CVSS)','cvss_score'),('Confiança','confidence'),
              ('URL afetada','affected_url'),('Parâmetro','affected_parameter'),('CWE','cwe_id'),('WASC','wasc_id')]:
             story.append(field(label,finding.get(key_name)))
