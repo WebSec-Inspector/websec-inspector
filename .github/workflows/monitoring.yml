@@ -9,8 +9,9 @@ permissions:
   contents: read
 
 env:
-  # Sobrescreva em Settings > Secrets and variables > Actions > Variables (APP_URL), se necessário
-  APP_URL: ${{ vars.APP_URL || 'https://18-225-177-140.sslip.io' }}
+  # Sobrescreva em Settings > Secrets and variables > Actions > Variables (APP_URL), se necessário.
+  # O fallback acompanha o endpoint público atual; APP_URL continua sendo a configuração principal.
+  APP_URL: ${{ vars.APP_URL || 'https://52-14-137-110.sslip.io' }}
 
 jobs:
   availability:
