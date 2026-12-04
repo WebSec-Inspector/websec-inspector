@@ -28,9 +28,12 @@ test("REG-01: PENDING_VERIFICATION continua polling até COMPLETED", async () =>
 });
 
 test("REG-02: FAILED informa falha e oferece nova execução", async () => {
-  http.onGet("/scans/42").reply(200, { ...scan, status: "FAILED" });
+  http.onGet("/scans/42").reply(200, { ...scan, status: "FAILED", failureCode: "SCAN_TIMEOUT" });
   renderPage(<div />, "/scans/42");
   expect(await screen.findByText("Falhou")).toBeInTheDocument();
+  expect(screen.getByText("Motivo da falha")).toBeInTheDocument();
+  expect(screen.getByText("O scanner excedeu o tempo limite de execução.")).toBeInTheDocument();
+  expect(screen.getByText("Código: SCAN_TIMEOUT")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Executar nova varredura" })).toBeInTheDocument();
   expect(screen.queryByText("Aguardando conclusão da varredura...")).not.toBeInTheDocument();
 });

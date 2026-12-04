@@ -141,6 +141,17 @@ class ScanServiceAuthorizationTest {
     }
 
     @Test
+    void consultaDeScanExponeCodigoDeFalhaPersistido() {
+        clientScan.setStatus(Scan.Status.FAILED);
+        clientScan.setFailureCode("SCAN_TIMEOUT");
+
+        ScanResponse response = service.getScan(client.getEmail(), 42L);
+
+        assertEquals("FAILED", response.status());
+        assertEquals("SCAN_TIMEOUT", response.failureCode());
+    }
+
+    @Test
     void clienteNaoConsegueConsultarScanDeOutroUsuarioMesmoComIdConhecido() {
         assertThrows(ResourceNotFoundException.class,
                 () -> service.getScan(otherClient.getEmail(), 42L));
@@ -256,7 +267,7 @@ class ScanServiceAuthorizationTest {
         clientScan.setStatus(Scan.Status.PENDING_VERIFICATION);
         when(scans.cancelPending(42L)).thenReturn(1);
         when(scans.findState(42L)).thenReturn(Optional.of(new br.utfpr.websec.dto.ScanState(
-                Scan.Status.CANCELLED,java.time.Instant.parse("2026-10-31T12:00:00Z"),null)));
+                Scan.Status.CANCELLED,null,java.time.Instant.parse("2026-10-31T12:00:00Z"),null)));
         assertEquals("CANCELLED",service.cancelVerification(manager.getEmail(),42L).status());
         assertEquals("token",clientDomain.getVerificationToken());
         verify(scans).cancelPending(42L);

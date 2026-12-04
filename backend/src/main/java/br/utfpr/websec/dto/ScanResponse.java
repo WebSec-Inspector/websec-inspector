@@ -15,6 +15,7 @@ public record ScanResponse(
         String targetUrl,
         String name,
         String status,
+        String failureCode,
         String verificationToken,
         Instant createdAt,
         Instant finishedAt,

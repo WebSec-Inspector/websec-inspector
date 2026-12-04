@@ -182,6 +182,8 @@ export interface ScanResponse {
   targetUrl: string;
   name: string | null;
   status: ScanStatus;
+  /** Código sanitizado persistido pelo worker quando a varredura falha. */
+  failureCode: string | null;
   verificationToken: string | null;
   createdAt: string;
   finishedAt: string | null;
@@ -221,6 +223,9 @@ function parseScan(data: unknown): ScanResponse {
   if (typeof raw.domainId !== "number") {
     throw invalidResponseError("campo 'domainId' ausente");
   }
+  if (raw.failureCode !== undefined && raw.failureCode !== null && typeof raw.failureCode !== "string") {
+    throw invalidResponseError("campo 'failureCode' inválido");
+  }
 
   return {
     id: raw.id,
@@ -229,6 +234,7 @@ function parseScan(data: unknown): ScanResponse {
     hostname: typeof raw.hostname === "string" ? raw.hostname : "",
     targetUrl: typeof raw.targetUrl === "string" ? raw.targetUrl : "",
     status: raw.status,
+    failureCode: typeof raw.failureCode === "string" ? raw.failureCode : null,
     verificationToken: typeof raw.verificationToken === "string" ? raw.verificationToken : null,
     createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",
     finishedAt: typeof raw.finishedAt === "string" ? raw.finishedAt : null,

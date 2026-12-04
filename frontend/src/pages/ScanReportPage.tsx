@@ -18,6 +18,19 @@ function parseScanId(raw: string | undefined): number | null {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
+function failureDescription(code: string): string {
+  switch (code) {
+    case "SCAN_TIMEOUT":
+      return "O scanner excedeu o tempo limite de execução.";
+    case "SCAN_ERROR":
+      return "O scanner encontrou um erro durante o processamento.";
+    case "ATTEMPTS_EXHAUSTED":
+      return "A varredura atingiu o limite de tentativas sem concluir.";
+    default:
+      return "A varredura falhou durante o processamento.";
+  }
+}
+
 export default function ScanReportPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -120,6 +133,13 @@ export default function ScanReportPage() {
           <p className="mt-2 text-xs text-slate-500">
             {scan.status==="CANCELLED"?"Cancelada em":"Concluída em"} {new Date(scan.finishedAt).toLocaleString("pt-BR")}
           </p>
+        )}
+        {scan.status === "FAILED" && scan.failureCode && (
+          <div className="mt-4 rounded-lg border border-risk-high/30 bg-risk-high/5 p-3" role="status">
+            <p className="text-sm font-medium text-risk-high">Motivo da falha</p>
+            <p className="mt-1 text-sm text-slate-300">{failureDescription(scan.failureCode)}</p>
+            <p className="mt-1 text-xs text-slate-500">Código: {scan.failureCode}</p>
+          </div>
         )}
       </div>
 
