@@ -136,7 +136,7 @@ public class ScanService {
         if(scanRepository.queuePending(scanId)==0)return toStateResponse(scan,readState(scanId));
         if(!bypass){domain.setVerifiedAt(Instant.now());domainRepository.save(domain);}
         enqueueAfterCommit(scan.getId());
-        return toStateResponse(scan,new ScanState(Scan.Status.QUEUED,null,null));
+        return toStateResponse(scan,new ScanState(Scan.Status.QUEUED,null,null,null));
     }
 
     @Transactional
@@ -158,7 +158,7 @@ public class ScanService {
 
     private ScanResponse toStateResponse(Scan scan,ScanState state){
         Domain domain=scan.getDomain();List<FindingResponse> findings=loadFindings(scan.getId());
-        return new ScanResponse(scan.getId(),domain.getId(),domain.getHostname(),scan.getTargetUrl(),scan.getName(),state.status().name(),
+        return new ScanResponse(scan.getId(),domain.getId(),domain.getHostname(),scan.getTargetUrl(),scan.getName(),state.status().name(),state.failureCode(),
             state.status()==Scan.Status.PENDING_VERIFICATION?domain.getVerificationToken():null,
             scan.getCreatedAt(),state.finishedAt(),findings.size(),findings);
     }
@@ -270,6 +270,7 @@ public class ScanService {
                 scan.getTargetUrl(),
                 scan.getName(),
                 scan.getStatus().name(),
+                scan.getFailureCode(),
                 scan.getStatus() == Scan.Status.PENDING_VERIFICATION ? domain.getVerificationToken() : null,
                 scan.getCreatedAt(),
                 scan.getFinishedAt(),

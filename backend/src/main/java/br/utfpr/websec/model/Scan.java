@@ -32,6 +32,10 @@ public class Scan {
     @Column(nullable = false)
     private Status status = Status.PENDING_VERIFICATION;
 
+    /** Código sanitizado persistido pelo worker quando uma tentativa falha. */
+    @Column(name = "failure_code", length = 64)
+    private String failureCode;
+
     /** Exclusão lógica para preservar findings e rastreabilidade. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
@@ -68,6 +72,8 @@ public class Scan {
     public void setDomain(Domain domain) { this.domain = domain; }
     public Status getStatus() { return status; }
     public void setStatus(Status status) { this.status = status; }
+    public String getFailureCode() { return failureCode; }
+    public void setFailureCode(String failureCode) { this.failureCode = failureCode; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getStartedAt() { return startedAt; }
     public void setStartedAt(Instant startedAt) { this.startedAt = startedAt; }
