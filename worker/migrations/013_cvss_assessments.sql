@@ -1,3 +1,4 @@
+-- CVSS 4.0 assessment and review history (migration 013).
 CREATE TABLE IF NOT EXISTS finding_cvss_assessments (
     id bigserial PRIMARY KEY,
     finding_id bigint NOT NULL UNIQUE REFERENCES findings(id) ON DELETE CASCADE,

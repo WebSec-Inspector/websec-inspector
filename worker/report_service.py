@@ -236,13 +236,10 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
     story += [Spacer(1,10),summary,paragraph('Metodologia e limites', 'Heading2'),
               paragraph('Análise automatizada com OWASP ZAP. Os achados são indícios técnicos e precisam de validação humana. '
                         'A ausência de achados não garante ausência de vulnerabilidades. O score apresentado é aproximado, '
-                        'derivado da classificação de risco; não é um cálculo CVSS validado. Evidências podem conter dados sensíveis.')]
-    story += classification_section(paragraph)
-    story += traceability_section(scan_id, key, findings, paragraph)
-    """
                         'derivado da classificação de risco; não é um cálculo CVSS validado. Quando houver avaliação CVSS, '
                         'ela identifica versão, vetor e justificativa do avaliador. Evidências podem conter dados sensíveis.')]
-    """
+    story += classification_section(paragraph)
+    story += traceability_section(scan_id, key, findings, paragraph)
     if not findings:
         story.append(paragraph('A varredura foi concluída sem achados registrados.'))
     for index, finding in enumerate(findings,1):
