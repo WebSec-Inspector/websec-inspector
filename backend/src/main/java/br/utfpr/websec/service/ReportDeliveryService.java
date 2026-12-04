@@ -6,11 +6,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
+import java.util.List;
 
 @Service
 public class ReportDeliveryService {
     public record Delivery(boolean enabled, String status, int attemptCount,
                            String recipient, Instant sentAt, Instant nextAttemptAt, String failureCode) {}
+    /** Uma tentativa concluída (SENT, RETRY ou FAILED); códigos sanitizados e destinatário mascarado. */
+    public record Attempt(int attempt, String status, String failureCode, String recipient,
+                          Instant attemptedAt, Instant finishedAt) {}
     private final ReportService reports;
     private final JdbcTemplate jdbc;
     private final boolean enabled;
@@ -36,6 +40,25 @@ public class ReportDeliveryService {
     public Delivery get(String email,long scanId) {
         reports.get(email,scanId); // Same owner / manager / admin rules as the PDF.
         return metadata(scanId);
+    }
+
+    @Transactional(readOnly=true)
+    public List<Attempt> attempts(String email,long scanId) {
+        reports.get(email,scanId); // Mesma regra de escopo do PDF e do estado de entrega.
+        return jdbc.query("""
+            SELECT a.attempt,a.status,a.failure_code,a.recipient,a.attempted_at,a.finished_at
+            FROM report_email_deliveries a JOIN reports r ON r.id=a.report_id
+            WHERE r.scan_id=? ORDER BY a.id
+            """,(rs,n)->new Attempt(rs.getInt(1),rs.getString(2),rs.getString(3),maskRecipient(rs.getString(4)),
+                rs.getTimestamp(5).toInstant(),rs.getTimestamp(6).toInstant()),scanId);
+    }
+
+    /** A API não devolve o endereço completo; o banco mantém o valor integral para auditoria. */
+    static String maskRecipient(String address) {
+        if(address==null)return null;
+        int at=address.lastIndexOf('@');
+        if(at<1)return "***";
+        return address.substring(0,1)+"***"+address.substring(at);
     }
 
     @Transactional

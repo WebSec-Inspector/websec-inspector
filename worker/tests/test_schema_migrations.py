@@ -10,7 +10,7 @@ class MigrationManifestTests(unittest.TestCase):
     def test_manifest_is_ordered_and_rejects_edited_history(self):
         from worker.schema_migrations import migration_manifest, validate_history
         manifest = migration_manifest()
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], [item.version for item in manifest])
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [item.version for item in manifest])
         validate_history(manifest, [(m.version, m.checksum) for m in manifest])
         with self.assertRaisesRegex(RuntimeError, "checksum"):
             validate_history(manifest, [(1, "edited")])
@@ -58,6 +58,7 @@ class SchemaMigrationTests(unittest.TestCase):
     def legacy(self, role="USER"):
         self.migrate()
         with self.conn.cursor() as cur:
+            cur.execute("DROP TABLE report_email_deliveries")
             cur.execute("DROP TABLE verification_challenges")
             cur.execute("DROP TABLE websec_schema_history")
             cur.execute("ALTER TABLE domains DROP COLUMN IF EXISTS is_active")
@@ -94,7 +95,7 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute("INSERT INTO reports(scan_id,pdf_url,sent_at) VALUES (1,'/data/reports/scan-1.pdf',now()) RETURNING id,scan_id,pdf_url,sent_at")
             original=cur.fetchone()
         self.conn.commit()
-        self.assertEqual([8,9,10,11],self.migrate())
+        self.assertEqual([8,9,10,11,12],self.migrate())
         with self.conn.cursor() as cur:
             cur.execute('SELECT id,scan_id,pdf_url,sent_at FROM reports')
             self.assertEqual(original,cur.fetchone())
@@ -105,8 +106,50 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute('SELECT password_hash FROM users')
             self.assertEqual(('same-hash',),cur.fetchone())
 
+    def test_upgrade_from_finding_identity_preserves_report_email_state(self):
+        import shutil
+        migrations=Path(__file__).resolve().parents[1]/'migrations'
+        with tempfile.TemporaryDirectory() as folder:
+            for path in migrations.glob('*.sql'):
+                if int(path.name[:3])<=10:shutil.copyfile(path,Path(folder)/path.name)
+            # Historical release from its immutable SQL; the current validator
+            # intentionally rejects a schema without the version 12 table.
+            from worker.schema_migrations import migration_manifest
+            with self.conn.cursor() as cur:
+                cur.execute("CREATE TABLE websec_schema_history(version integer PRIMARY KEY,checksum varchar(64) NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())")
+                for migration in migration_manifest(folder):
+                    cur.execute(migration.sql)
+                    cur.execute("INSERT INTO websec_schema_history(version,checksum) VALUES (%s,%s)",(migration.version,migration.checksum))
+            self.conn.commit()
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO users(email,password_hash,name,role,created_at) VALUES ('owner@example.invalid','hash','Owner','CLIENTE',now())")
+            cur.execute("INSERT INTO domains(user_id,hostname,verification_token) VALUES (1,'example.invalid','token')")
+            cur.execute("INSERT INTO scans(domain_id,status,created_at) VALUES (1,'COMPLETED',now())")
+            cur.execute("""INSERT INTO reports(scan_id,pdf_url,status,email_status,email_attempt_count,email_failure_code,sent_at)
+                VALUES (1,'scan-1.pdf','READY','FAILED',3,'SMTP_UNAVAILABLE',NULL)""")
+            cur.execute('SELECT * FROM reports')
+            original=cur.fetchall()
+        self.conn.commit()
+        self.assertEqual([11,12],self.migrate())
+        with self.conn.cursor() as cur:
+            cur.execute('SELECT * FROM reports')
+            self.assertEqual(original,cur.fetchall())
+            cur.execute('SELECT count(*) FROM report_email_deliveries')
+            self.assertEqual(0,cur.fetchone()[0])
+            with self.assertRaises(Exception):
+                cur.execute("""INSERT INTO report_email_deliveries(report_id,scan_id,generation_version,pdf_key,attempt,recipient,status,attempted_at)
+                    VALUES (1,1,1,'scan-1.pdf',1,'owner@example.invalid','SENDING',now())""")
+        self.conn.rollback()
+        with self.conn.cursor() as cur:
+            cur.execute("""INSERT INTO report_email_deliveries(report_id,scan_id,generation_version,pdf_key,attempt,recipient,status,attempted_at)
+                VALUES (1,1,1,'scan-1.pdf',1,'owner@example.invalid','SENT',now())""")
+            cur.execute('DELETE FROM reports')
+            cur.execute('SELECT count(*) FROM report_email_deliveries')
+            self.assertEqual(0,cur.fetchone()[0])
+        self.conn.commit()
+
     def test_empty_database_bootstraps_and_repeat_is_noop(self):
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], self.migrate())
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], self.migrate())
         self.assertEqual([], self.migrate())
         with self.conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM websec_schema_history")
@@ -119,7 +162,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.legacy()
         with self.assertRaisesRegex(RuntimeError, "adopt"):
             self.migrate()
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], self.migrate(adopt_legacy=True))
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], self.migrate(adopt_legacy=True))
         with self.conn.cursor() as cur:
             cur.execute("SELECT password_hash,role FROM users")
             self.assertEqual([('same-hash', 'CLIENTE')], cur.fetchall())
