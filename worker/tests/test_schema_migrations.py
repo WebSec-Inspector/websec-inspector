@@ -10,7 +10,7 @@ class MigrationManifestTests(unittest.TestCase):
     def test_manifest_is_ordered_and_rejects_edited_history(self):
         from worker.schema_migrations import migration_manifest, validate_history
         manifest = migration_manifest()
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], [item.version for item in manifest])
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], [item.version for item in manifest])
         validate_history(manifest, [(m.version, m.checksum) for m in manifest])
         with self.assertRaisesRegex(RuntimeError, "checksum"):
             validate_history(manifest, [(1, "edited")])
@@ -59,6 +59,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.migrate()
         with self.conn.cursor() as cur:
             cur.execute("DROP TABLE report_email_deliveries")
+            cur.execute("DROP TABLE finding_cvss_history, finding_cvss_assessments")
             cur.execute("DROP TABLE verification_challenges")
             cur.execute("DROP TABLE websec_schema_history")
             cur.execute("ALTER TABLE domains DROP COLUMN IF EXISTS is_active")
@@ -95,7 +96,7 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute("INSERT INTO reports(scan_id,pdf_url,sent_at) VALUES (1,'/data/reports/scan-1.pdf',now()) RETURNING id,scan_id,pdf_url,sent_at")
             original=cur.fetchone()
         self.conn.commit()
-        self.assertEqual([8,9,10,11,12],self.migrate())
+        self.assertEqual([8,9,10,11,12,13],self.migrate())
         with self.conn.cursor() as cur:
             cur.execute('SELECT id,scan_id,pdf_url,sent_at FROM reports')
             self.assertEqual(original,cur.fetchone())
@@ -113,7 +114,7 @@ class SchemaMigrationTests(unittest.TestCase):
             for path in migrations.glob('*.sql'):
                 if int(path.name[:3])<=10:shutil.copyfile(path,Path(folder)/path.name)
             # Historical release from its immutable SQL; the current validator
-            # intentionally rejects a schema without the version 12 table.
+            # intentionally rejects a schema without the version 13 table.
             from worker.schema_migrations import migration_manifest
             with self.conn.cursor() as cur:
                 cur.execute("CREATE TABLE websec_schema_history(version integer PRIMARY KEY,checksum varchar(64) NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())")
@@ -130,7 +131,7 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute('SELECT * FROM reports')
             original=cur.fetchall()
         self.conn.commit()
-        self.assertEqual([11,12],self.migrate())
+        self.assertEqual([11,12,13],self.migrate())
         with self.conn.cursor() as cur:
             cur.execute('SELECT * FROM reports')
             self.assertEqual(original,cur.fetchall())
@@ -149,11 +150,11 @@ class SchemaMigrationTests(unittest.TestCase):
         self.conn.commit()
 
     def test_empty_database_bootstraps_and_repeat_is_noop(self):
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], self.migrate())
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], self.migrate())
         self.assertEqual([], self.migrate())
         with self.conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM websec_schema_history")
-            self.assertEqual(11, cur.fetchone()[0])
+            self.assertEqual(13, cur.fetchone()[0])
             cur.execute("INSERT INTO users(email,password_hash,name,role,created_at) VALUES ('new@example.invalid','hash','New','CLIENTE',now())")
             cur.execute("INSERT INTO domains(user_id,hostname,verification_token) VALUES (1,'new.example.invalid','new-token') RETURNING is_active")
             self.assertTrue(cur.fetchone()[0])
@@ -162,7 +163,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.legacy()
         with self.assertRaisesRegex(RuntimeError, "adopt"):
             self.migrate()
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], self.migrate(adopt_legacy=True))
+        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], self.migrate(adopt_legacy=True))
         with self.conn.cursor() as cur:
             cur.execute("SELECT password_hash,role FROM users")
             self.assertEqual([('same-hash', 'CLIENTE')], cur.fetchall())
