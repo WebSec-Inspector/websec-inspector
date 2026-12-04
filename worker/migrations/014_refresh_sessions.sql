@@ -1,4 +1,4 @@
--- Opaque refresh secrets never persist: keep consumed hashes until the family expires.
+-- Opaque refresh secrets never persist: keep consumed hashes until the family expires (migration 014).
 CREATE TABLE IF NOT EXISTS refresh_families (
     id uuid PRIMARY KEY,
     user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
