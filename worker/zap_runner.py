@@ -10,6 +10,7 @@ import time
 from urllib.parse import urlencode
 
 log = logging.getLogger('scan_worker')
+DEFAULT_API_REQUEST_TIMEOUT_SECONDS = 30.0
 
 
 class ZapApi:
@@ -38,11 +39,16 @@ class ZapApi:
 
 
 def run_scan(target_url, heartbeat, *, api=None, timeout_seconds=None,
+             api_request_timeout_seconds=None,
              clock=time.monotonic, sleep=time.sleep):
     api = api or ZapApi()
     budget = float(timeout_seconds if timeout_seconds is not None else os.getenv('ZAP_SCAN_TIMEOUT_SECONDS','900'))
     if not math.isfinite(budget) or budget <= 0:
         raise ValueError('ZAP timeout must be positive and finite')
+    request_timeout = float(api_request_timeout_seconds if api_request_timeout_seconds is not None
+                            else os.getenv('ZAP_API_REQUEST_TIMEOUT_SECONDS', DEFAULT_API_REQUEST_TIMEOUT_SECONDS))
+    if not math.isfinite(request_timeout) or request_timeout <= 0:
+        raise ValueError('ZAP API request timeout must be positive and finite')
     deadline = clock()+budget
     jobs = []
 
@@ -51,7 +57,7 @@ def run_scan(target_url, heartbeat, *, api=None, timeout_seconds=None,
         remaining = deadline-clock()
         if remaining <= 0:
             raise TimeoutError('ZAP total scan deadline exceeded')
-        return api.call(component,kind,operation,params,timeout=min(10,remaining))
+        return api.call(component,kind,operation,params,timeout=min(request_timeout,remaining))
 
     def wait(component, operation, field, params, done):
         while True:
