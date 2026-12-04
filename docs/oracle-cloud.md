@@ -77,9 +77,15 @@ Após integrar o PR em `main`, criar ambiente `production`:
 | Secret do ambiente | `DEPLOY_KNOWN_HOSTS` | Linha known_hosts do IPv4 validado pelo console |
 | Variable do ambiente | `DEPLOY_HOST` | IPv4 público |
 | Variable do ambiente | `DEPLOY_USER` | `websec` |
+| Variable do ambiente | `DEPLOY_SSH_READY` | `true` somente após confirmar o SSH da VM |
 | Variable do repositório | `DEPLOY_ENABLED` | `true` somente após preparar a VM |
 
 A ausência de `DEPLOY_ENABLED=true` mantém o deploy desativado.
+Mesmo com essa variável habilitada, o workflow mantém a produção desativada
+até `DEPLOY_SSH_READY=true`. Essa confirmação separada evita que uma regra de
+firewall, VM parada ou chave inválida transforme cada push em uma falha de
+produção; a variável só deve ser ativada após uma conexão SSH real com o
+runner de deploy e o host configurado.
 Nenhuma chave, segredo de banco ou JWT é transferido pelo checkout.
 Pacotes GHCR novos podem ser privados. O job usa `GITHUB_TOKEN` com
 `packages: read`, enviado por stdin via SSH a `docker login --password-stdin`.
