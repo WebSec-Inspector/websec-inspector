@@ -147,9 +147,16 @@ def validate_schema(cur):
         'attempted_at':'timestamp with time zone','finished_at':'timestamp with time zone'}
     not_null['report_email_deliveries']={'id','report_id','scan_id','generation_version','pdf_key',
         'attempt','recipient','status','attempted_at','finished_at'}
+    required['refresh_families']={'id':'uuid','user_id':'bigint','created_at':'timestamp with time zone',
+        'expires_at':'timestamp with time zone','revoked_at':'timestamp with time zone'}
+    not_null['refresh_families']={'id','user_id','created_at','expires_at'}
+    required['refresh_tokens']={'id':'uuid','family_id':'uuid','token_hash':'character varying',
+        'created_at':'timestamp with time zone','consumed_at':'timestamp with time zone'}
+    not_null['refresh_tokens']={'id','family_id','token_hash','created_at'}
     varchar_lengths={('scans','name'):120,('scans','failure_code'):64,
         ('scans','target_url'):2048,('scans','submitted_url'):2048,
-        ('report_email_deliveries','status'):16,('report_email_deliveries','failure_code'):64}
+        ('report_email_deliveries','status'):16,('report_email_deliveries','failure_code'):64,
+        ('refresh_tokens','token_hash'):64}
     for table, columns in required.items():
         cur.execute('SELECT column_name,data_type,is_nullable,character_maximum_length,is_identity,column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s', (table,))
         actual = {row[0]: row[1:] for row in cur.fetchall()}
@@ -188,6 +195,9 @@ def validate_schema(cur):
     needed |= {(table,'f',(column,),target,('id',)) for table in ('finding_cvss_assessments','finding_cvss_history')
         for column,target in [('finding_id','findings'),('assessed_by','users')]}
     needed |= {('finding_cvss_assessments','u',('finding_id',),None,()),('finding_cvss_history','u',('finding_id','revision'),None,())}
+    needed |= {('refresh_tokens','u',('token_hash',),None,()),
+        ('refresh_tokens','f',('family_id',),'refresh_families',('id',)),
+        ('refresh_families','f',('user_id',),'users',('id',))}
     if not needed.issubset(constraints):
         raise RuntimeError('Incompatible schema constraint: missing primary/unique/foreign key')
     validate_checks(cur)
