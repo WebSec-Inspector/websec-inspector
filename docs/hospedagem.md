@@ -69,7 +69,7 @@ devem permanecer nas configurações privadas do GitHub e do servidor.
 | Local | Configuração |
 | --- | --- |
 | GitHub Actions Secrets, ambiente `production` | `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` |
-| GitHub Actions Variables, ambiente `production` | `DEPLOY_HOST`, `DEPLOY_USER` |
+| GitHub Actions Variables, ambiente `production` | `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_READY` |
 | GitHub Actions Variables, repositório | `DEPLOY_ARCH`, `DEPLOY_ENABLED` |
 | Ambiente privado do servidor | `SITE_HOST`, `POSTGRES_PASSWORD`, `JWT_SECRET` |
 
@@ -77,6 +77,13 @@ As imagens privadas são baixadas com o `GITHUB_TOKEN` temporário do job,
 com permissão `packages: read`, enviado por stdin via SSH. A configuração
 Docker temporária é removida ao terminar, inclusive em falhas.
 O checkout não transfere o arquivo `.env` do servidor.
+
+O job `CD - Production VM` só é elegível quando `DEPLOY_ENABLED=true` e
+`DEPLOY_SSH_READY=true`. A segunda variável é um disjuntor explícito: deve
+permanecer ausente ou falsa enquanto a VM não aceitar a chave de deploy pela
+porta SSH configurada. Assim, uma VM temporariamente inacessível não deixa o
+CI/CD vermelho nem é tratada como implantação concluída; depois de corrigir
+rede, firewall ou sshd, o operador pode validar o acesso e reativar a variável.
 
 **Não publicar** chaves privadas, tokens, senhas, conteúdo de Secrets,
 arquivos `.env`, dumps do banco ou dados pessoais em commits, logs e capturas.

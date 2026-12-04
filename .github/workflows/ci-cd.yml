@@ -233,7 +233,9 @@ jobs:
   deploy:
     name: CD - Production VM
     needs: publish
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    # The repository switch is not enough: an operator must explicitly confirm
+    # that the configured VM accepts the deploy key before production can run.
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_SSH_READY == 'true'
     runs-on: ubuntu-latest
     environment: production
     permissions:
