@@ -18,7 +18,7 @@ public interface ScanRepository extends JpaRepository<Scan, Long> {
     @Query(value="UPDATE scans SET status='CANCELLED',finished_at=now() WHERE id=:id AND status='PENDING_VERIFICATION' AND deleted_at IS NULL",nativeQuery=true)
     int cancelPending(@Param("id") Long id);
 
-    @Query("select new br.utfpr.websec.dto.ScanState(s.status,s.finishedAt,s.deletedAt) from Scan s where s.id=:id")
+    @Query("select new br.utfpr.websec.dto.ScanState(s.status,s.failureCode,s.finishedAt,s.deletedAt) from Scan s where s.id=:id")
     Optional<ScanState> findState(@Param("id") Long id);
 
     List<Scan> findByDomainIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long domainId);
