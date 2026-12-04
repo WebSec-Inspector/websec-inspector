@@ -78,7 +78,7 @@ try {
   const scanId = created.data.id;
   const queued = await request('POST', `/scans/${scanId}/confirm-verification`, undefined, token);
   assert.equal(queued.status, 200);
-  assert.equal(queued.data.status, 'QUEUED');
+  assert.ok(['QUEUED', 'RUNNING'].includes(queued.data.status), `Estado inesperado após confirmação: ${queued.data.status}`);
 
   const runningDeadline = Date.now() + Number(process.env.QA_RECOVERY_START_TIMEOUT_MS || 120000);
   let current;

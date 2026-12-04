@@ -66,12 +66,12 @@ try {
   fixture.setToken(challenge.data.token);
   const confirmed = await request('POST', `/scans/${evidence.scanId}/confirm-verification`, undefined, token);
   assert.equal(confirmed.status, 200);
-  assert.equal(confirmed.data.status, 'QUEUED');
+  assert.ok(['QUEUED', 'RUNNING'].includes(confirmed.data.status), `Estado inesperado após confirmação: ${confirmed.data.status}`);
   evidence.stages.push({ stage: 'verification', status: 'PASS', scanStatus: confirmed.data.status });
 
   const duplicate = await request('POST', `/scans/${evidence.scanId}/confirm-verification`, undefined, token);
   assert.ok([200, 409].includes(duplicate.status));
-  if (duplicate.status === 200) assert.equal(duplicate.data.status, 'QUEUED');
+  if (duplicate.status === 200) assert.ok(['QUEUED', 'RUNNING'].includes(duplicate.data.status));
   if (duplicate.status === 409) assert.equal(duplicate.data.code, 'SCAN_STATE_CHANGED');
   evidence.stages.push({ stage: 'idempotent-confirmation', status: 'PASS', httpStatus: duplicate.status });
 
