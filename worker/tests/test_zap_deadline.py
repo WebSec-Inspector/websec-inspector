@@ -33,6 +33,13 @@ class DeadlineTests(unittest.TestCase):
                 run_scan('https://example.invalid',Mock(side_effect=AssertionError('unexpected heartbeat')),
                          api=FakeApi(),timeout_seconds=value)
 
+    def test_non_finite_api_request_timeouts_are_rejected_before_network(self):
+        from worker.zap_runner import run_scan
+        for value in [float('nan'),float('inf'),float('-inf'),0]:
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                run_scan('https://example.invalid',Mock(side_effect=AssertionError('unexpected heartbeat')),
+                         api=FakeApi(),api_request_timeout_seconds=value)
+
     def test_http_response_drip_cannot_extend_total_request_deadline(self):
         from worker.zap_runner import ZapApi
         started = threading.Event()
@@ -77,7 +84,8 @@ class DeadlineTests(unittest.TestCase):
         self.assertEqual([], run_scan('https://example.invalid', beat, api=api,
                                      clock=clock.time, sleep=clock.sleep))
         self.assertTrue(any(c[:3] == ('ascan', 'status', {'scanId': '23'}) for c in api.calls))
-        self.assertTrue(all(0 < c[3] <= 10 for c in api.calls))
+        self.assertTrue(all(0 < c[3] <= 30 for c in api.calls))
+        self.assertTrue(any(c[3] == 30 for c in api.calls))
         self.assertGreater(beat.call_count, 1)
 
     def test_lost_lease_never_starts_or_stops_another_attempt(self):

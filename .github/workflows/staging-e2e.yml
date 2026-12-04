@@ -19,6 +19,7 @@ jobs:
       WORKER_LEASE_SECONDS: "60"
       WORKER_MAX_ATTEMPTS: "3"
       ZAP_SCAN_TIMEOUT_SECONDS: "180"
+      ZAP_API_REQUEST_TIMEOUT_SECONDS: "30"
       QA_DB_PASSWORD: websec
     steps:
       - name: Checkout
@@ -109,7 +110,10 @@ jobs:
 
       - name: Show service logs on failure
         if: failure()
-        run: docker compose logs --no-color
+        run: |
+          docker compose ps -a
+          docker inspect $(docker compose ps -aq) --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' || true
+          docker compose logs --no-color
 
       - name: Restore workspace ownership
         if: always()

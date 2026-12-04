@@ -101,14 +101,19 @@ try {
     current = await request('GET', `/scans/${evidence.scanId}`, undefined, token);
     assert.equal(current.status, 200);
     if (current.data.status !== previous) {
-      evidence.stages.push({ stage: 'processing', status: 'OBSERVED', scanStatus: current.data.status, at: new Date().toISOString() });
+      const observed = { stage: 'processing', status: 'OBSERVED', scanStatus: current.data.status, at: new Date().toISOString() };
+      const observedFailureCode = current.data.failureCode ?? current.data.failure_code;
+      if (observedFailureCode) observed.failureCode = observedFailureCode;
+      evidence.stages.push(observed);
       previous = current.data.status;
       console.log(`Scan ${evidence.scanId}: ${previous}`);
     }
     if (['COMPLETED', 'FAILED'].includes(current.data.status)) break;
     await new Promise(resolveDelay => setTimeout(resolveDelay, 3000));
   }
-  assert.equal(current?.data.status, 'COMPLETED', `Processamento não concluiu: ${current?.data.status}`);
+  const failureCode = current?.data?.failureCode ?? current?.data?.failure_code ?? null;
+  if (failureCode) evidence.failureCode = failureCode;
+  assert.equal(current?.data.status, 'COMPLETED', `Processamento não concluiu: ${current?.data.status}${failureCode ? ` (${failureCode})` : ''}`);
   evidence.stages.push({ stage: 'result', status: 'PASS', findings: current.data.findings.length });
 
   let domainId = current.data.domainId;
