@@ -24,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/playwright-browsers
       REPORT_EMAIL_ENABLED: "true"
       WORKER_LEASE_SECONDS: "60"
       WORKER_MAX_ATTEMPTS: "3"
