@@ -30,6 +30,7 @@ if ($servedSha -ne $env:APP_REVISION) { throw "Version mismatch: expected $env:A
 
 The overlay requires an explicit random `JWT_SECRET`, keeps the development
 bypass disabled, and overrides every published service port to `127.0.0.1`.
+The API accepts browser requests only from the overlay's loopback UI origin.
 `APP_REVISION` is baked into the frontend's `/version.txt`. The random secret
 is held in the current PowerShell process and is not written to the repository.
 
