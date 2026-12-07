@@ -1,6 +1,6 @@
 import { startFixture } from './fixture-server.mjs';
 
-const TOKEN_PATTERN = /^websec-verify-[A-Za-z0-9-]+$/;
+const TOKEN_PATTERN = /^websec-verify-[A-Za-z0-9_-]+$/;
 let fixture;
 
 async function readHiddenToken() {
