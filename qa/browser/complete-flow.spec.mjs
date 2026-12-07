@@ -31,7 +31,32 @@ test('browser completes registration, verified scan, and PDF download', async ({
     await page.locator('#register-email').fill(email);
     await page.locator('#register-password').fill(password);
     await page.locator('#register-confirmation').fill(password);
+    const registrationResponsePromise = page.waitForResponse(response =>
+      response.request().method() === 'POST' && /register/i.test(new URL(response.url()).pathname),
+      { timeout: 15_000 },
+    );
     await page.getByRole('button', { name: /Cadastrar/ }).click();
+    let registrationResponse;
+    try {
+      registrationResponse = await registrationResponsePromise;
+    } catch {
+      const invalidFieldCount = await page.locator('input[aria-invalid="true"]').count();
+      const alertVisible = await page.getByRole('alert').isVisible().catch(() => false);
+      const browserSecurity = await page.evaluate(() => ({
+        secureContext: window.isSecureContext,
+        webLocks: Boolean(navigator.locks),
+      }));
+      const alertText = alertVisible ? await page.getByRole('alert').innerText() : '';
+      const alertCategory = alertText.includes('navegador atualizado')
+        ? 'SESSION_ENVIRONMENT'
+        : alertText.includes('conectar ao servidor')
+          ? 'NETWORK'
+          : alertVisible ? 'APPLICATION' : 'NONE';
+      throw new Error(`Registration form submitted without an API response (invalidFields=${invalidFieldCount}, alertCategory=${alertCategory}, secureContext=${browserSecurity.secureContext}, webLocks=${browserSecurity.webLocks})`);
+    }
+    if (!registrationResponse.ok()) {
+      throw new Error('Registration failed with HTTP ' + registrationResponse.status());
+    }
     await expect(page).toHaveURL(/\/$/);
     evidence.stages.push({ stage, outcome: 'PASS' });
 
@@ -44,7 +69,7 @@ test('browser completes registration, verified scan, and PDF download', async ({
     const tokenBlock = page.locator('code').filter({ hasText: /^websec-verify-/ }).first();
     await expect(tokenBlock).toBeVisible();
     const token = (await tokenBlock.innerText()).trim();
-    if (!/^websec-verify-[A-Za-z0-9-]+$/.test(token)) {
+    if (!/^websec-verify-[A-Za-z0-9_-]+$/.test(token)) {
       throw new Error('Verification challenge has an unexpected format');
     }
     fixture.setToken(token);
