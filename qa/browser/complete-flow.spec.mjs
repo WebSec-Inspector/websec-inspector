@@ -42,7 +42,17 @@ test('browser completes registration, verified scan, and PDF download', async ({
     } catch {
       const invalidFieldCount = await page.locator('input[aria-invalid="true"]').count();
       const alertVisible = await page.getByRole('alert').isVisible().catch(() => false);
-      throw new Error(`Registration form submitted without an API response (invalidFields=${invalidFieldCount}, alert=${alertVisible})`);
+      const browserSecurity = await page.evaluate(() => ({
+        secureContext: window.isSecureContext,
+        webLocks: Boolean(navigator.locks),
+      }));
+      const alertText = alertVisible ? await page.getByRole('alert').innerText() : '';
+      const alertCategory = alertText.includes('navegador atualizado')
+        ? 'SESSION_ENVIRONMENT'
+        : alertText.includes('conectar ao servidor')
+          ? 'NETWORK'
+          : alertVisible ? 'APPLICATION' : 'NONE';
+      throw new Error(`Registration form submitted without an API response (invalidFields=${invalidFieldCount}, alertCategory=${alertCategory}, secureContext=${browserSecurity.secureContext}, webLocks=${browserSecurity.webLocks})`);
     }
     if (!registrationResponse.ok()) {
       throw new Error('Registration failed with HTTP ' + registrationResponse.status());
