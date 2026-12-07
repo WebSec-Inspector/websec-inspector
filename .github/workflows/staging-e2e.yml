@@ -31,6 +31,7 @@ jobs:
       ZAP_SCAN_TIMEOUT_SECONDS: "180"
       ZAP_API_REQUEST_TIMEOUT_SECONDS: "30"
       QA_DB_PASSWORD: websec
+      WEBSEC_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
     steps:
       - name: Checkout
         uses: actions/checkout@v4
