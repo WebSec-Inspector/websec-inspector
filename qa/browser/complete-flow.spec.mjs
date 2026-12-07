@@ -31,7 +31,15 @@ test('browser completes registration, verified scan, and PDF download', async ({
     await page.locator('#register-email').fill(email);
     await page.locator('#register-password').fill(password);
     await page.locator('#register-confirmation').fill(password);
+    const registrationResponsePromise = page.waitForResponse(response =>
+      response.request().method() === 'POST' && /register/i.test(new URL(response.url()).pathname),
+      { timeout: 15_000 },
+    );
     await page.getByRole('button', { name: /Cadastrar/ }).click();
+    const registrationResponse = await registrationResponsePromise;
+    if (!registrationResponse.ok()) {
+      throw new Error(Registration failed with HTTP );
+    }
     await expect(page).toHaveURL(/\/$/);
     evidence.stages.push({ stage, outcome: 'PASS' });
 
