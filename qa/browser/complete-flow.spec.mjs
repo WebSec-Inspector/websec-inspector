@@ -36,7 +36,14 @@ test('browser completes registration, verified scan, and PDF download', async ({
       { timeout: 15_000 },
     );
     await page.getByRole('button', { name: /Cadastrar/ }).click();
-    const registrationResponse = await registrationResponsePromise;
+    let registrationResponse;
+    try {
+      registrationResponse = await registrationResponsePromise;
+    } catch {
+      const invalidFieldCount = await page.locator('input[aria-invalid="true"]').count();
+      const alertVisible = await page.getByRole('alert').isVisible().catch(() => false);
+      throw new Error(`Registration form submitted without an API response (invalidFields=${invalidFieldCount}, alert=${alertVisible})`);
+    }
     if (!registrationResponse.ok()) {
       throw new Error('Registration failed with HTTP ' + registrationResponse.status());
     }
