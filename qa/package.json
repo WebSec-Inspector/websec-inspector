@@ -4,11 +4,13 @@
   "type": "module",
   "scripts": {
     "test": "node --test api.system.test.mjs",
-    "test:flow": "node local-flow.mjs"
+    "test:flow": "node local-flow.mjs",
+    "test:e2e:browser": "playwright test --config=playwright.config.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "mailparser": "^3.7.0",
     "pg": "^8.16.0",
-    "selfsigned": "^3.0.1",
-    "mailparser": "^3.7.0"
+    "selfsigned": "^3.0.1"
   }
 }
