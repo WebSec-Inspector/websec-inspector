@@ -57,6 +57,9 @@ livres; o fixture é encerrado em `finally`. Os resultados sanitizados ficam em
 
 ## Jornada E2E pelo navegador
 
+O roteiro manual com ambiente local seguro e alvo fixture está em
+[`docs/demo-runbook.md`](../docs/demo-runbook.md).
+
 `browser/complete-flow.spec.mjs` complementa o fluxo de API acima. Ele cadastra
 uma conta descartável pela tela, submete somente `https://host.docker.internal`,
 publica o token no fixture local pelo próprio processo de teste, confirma a
