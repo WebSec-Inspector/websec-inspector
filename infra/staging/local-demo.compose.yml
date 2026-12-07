@@ -1,0 +1,39 @@
+# Local-only demonstration overlay. Never expose the base Compose ports or
+# forward this stack through a public tunnel.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:25432:5432"
+
+  redis:
+    ports: !override
+      - "127.0.0.1:26379:6379"
+
+  zap:
+    ports: !override
+      - "127.0.0.1:28090:8090"
+
+  juice-shop:
+    ports: !override
+      - "127.0.0.1:23001:3000"
+
+  backend:
+    environment:
+      JWT_SECRET: ${JWT_SECRET:?Set a temporary random JWT_SECRET}
+      WEBSEC_DEV_BYPASS_ENABLED: "false"
+      WEBSEC_CORS_ORIGINS: http://127.0.0.1:5173
+    ports: !override
+      - "127.0.0.1:8080:8080"
+
+  frontend:
+    build:
+      args:
+        VITE_API_URL: http://127.0.0.1:8080/api
+        APP_REVISION: ${APP_REVISION:?Set APP_REVISION to the approved commit SHA}
+    ports: !override
+      - "127.0.0.1:5173:5173"
+
+  mailhog:
+    ports: !override
+      - "127.0.0.1:28025:8025"
+      - "127.0.0.1:21025:1025"
