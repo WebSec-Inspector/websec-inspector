@@ -2,20 +2,16 @@
 # forward this stack through a public tunnel.
 services:
   postgres:
-    ports: !override
-      - "127.0.0.1:25432:5432"
+    ports: !override []
 
   redis:
-    ports: !override
-      - "127.0.0.1:26379:6379"
+    ports: !override []
 
   zap:
-    ports: !override
-      - "127.0.0.1:28090:8090"
+    ports: !override []
 
   juice-shop:
-    ports: !override
-      - "127.0.0.1:23001:3000"
+    ports: !override []
 
   backend:
     environment:
@@ -34,6 +30,4 @@ services:
       - "127.0.0.1:5173:5173"
 
   mailhog:
-    ports: !override
-      - "127.0.0.1:28025:8025"
-      - "127.0.0.1:21025:1025"
+    ports: !override []

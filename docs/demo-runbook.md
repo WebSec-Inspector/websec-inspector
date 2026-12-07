@@ -14,6 +14,8 @@ repository root:
 $Project = "websec-demo-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $env:COMPOSE_PROJECT_NAME = $Project
 $env:APP_REVISION = (& 'C:\Program Files\Git\cmd\git.exe' rev-parse HEAD).Trim()
+$env:ZAP_HEAP_SIZE = '1536m'
+$env:ZAP_MEMORY_LIMIT = '2g'
 $secretBytes = New-Object byte[] 64
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 $rng.GetBytes($secretBytes)
@@ -29,8 +31,10 @@ if ($servedSha -ne $env:APP_REVISION) { throw "Version mismatch: expected $env:A
 ```
 
 The overlay requires an explicit random `JWT_SECRET`, keeps the development
-bypass disabled, and overrides every published service port to `127.0.0.1`.
+bypass disabled, removes host port mappings from PostgreSQL, Redis, ZAP,
+Juice Shop, and MailHog, and binds only the API and frontend to `127.0.0.1`.
 The API accepts browser requests only from the overlay's loopback UI origin.
+The 2 GiB ZAP memory limit gives the full real scan enough headroom.
 `APP_REVISION` is baked into the frontend's `/version.txt`. The random secret
 is held in the current PowerShell process and is not written to the repository.
 
@@ -71,6 +75,8 @@ if ($Project -notlike 'websec-demo-*') { throw 'Unexpected Compose project name'
 docker compose -p $Project -f docker-compose.yml -f infra/staging/local-demo.compose.yml down -v --remove-orphans
 Remove-Item Env:JWT_SECRET
 Remove-Item Env:APP_REVISION
+Remove-Item Env:ZAP_HEAP_SIZE
+Remove-Item Env:ZAP_MEMORY_LIMIT
 Remove-Item Env:COMPOSE_PROJECT_NAME
 ```
 
