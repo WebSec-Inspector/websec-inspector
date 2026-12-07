@@ -30,6 +30,8 @@ jobs:
       WORKER_MAX_ATTEMPTS: "3"
       ZAP_SCAN_TIMEOUT_SECONDS: "180"
       ZAP_API_REQUEST_TIMEOUT_SECONDS: "30"
+      ZAP_HEAP_SIZE: "1536m"
+      ZAP_MEMORY_LIMIT: "2g"
       QA_DB_PASSWORD: websec
       WEBSEC_CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
     steps:
