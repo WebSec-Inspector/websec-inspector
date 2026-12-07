@@ -44,7 +44,9 @@ test('browser completes registration, verified scan, and PDF download', async ({
     const tokenBlock = page.locator('code').filter({ hasText: /^websec-verify-/ }).first();
     await expect(tokenBlock).toBeVisible();
     const token = (await tokenBlock.innerText()).trim();
-    expect(token).toMatch(/^websec-verify-[A-Za-z0-9-]+$/);
+    if (!/^websec-verify-[A-Za-z0-9-]+$/.test(token)) {
+      throw new Error('Verification challenge has an unexpected format');
+    }
     fixture.setToken(token);
     evidence.stages.push({ stage, outcome: 'PASS' });
 
