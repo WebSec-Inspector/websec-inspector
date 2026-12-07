@@ -38,7 +38,7 @@ test('browser completes registration, verified scan, and PDF download', async ({
     await page.getByRole('button', { name: /Cadastrar/ }).click();
     const registrationResponse = await registrationResponsePromise;
     if (!registrationResponse.ok()) {
-      throw new Error(Registration failed with HTTP );
+      throw new Error('Registration failed with HTTP ' + registrationResponse.status());
     }
     await expect(page).toHaveURL(/\/$/);
     evidence.stages.push({ stage, outcome: 'PASS' });
