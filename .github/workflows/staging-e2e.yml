@@ -91,6 +91,19 @@ jobs:
             QA_ARTIFACT_DIR=qa/artifacts/integrated \
             node qa/local-flow.mjs
 
+      - name: Restart ZAP between full scans
+        run: |
+          set -euo pipefail
+          docker compose restart zap
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://localhost:8090/JSON/core/view/version/ >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose logs --no-color zap
+          exit 1
+
       - name: Run complete browser journey (#115)
         run: |
           set -euo pipefail
