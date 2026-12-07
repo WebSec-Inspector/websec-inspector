@@ -55,6 +55,45 @@ para substituir o alvo por um site externo. As portas 80 e 443 precisam estar
 livres; o fixture é encerrado em `finally`. Os resultados sanitizados ficam em
 `qa/artifacts/local-flow-current/results.json`.
 
+## Jornada E2E pelo navegador
+
+`browser/complete-flow.spec.mjs` complementa o fluxo de API acima. Ele cadastra
+uma conta descartável pela tela, submete somente `https://host.docker.internal`,
+publica o token no fixture local pelo próprio processo de teste, confirma a
+propriedade pela interface, acompanha o estado até `COMPLETED` e solicita e
+baixa o PDF pela tela. O scan precisa terminar em `Concluída`; falha, estado
+inesperado ou timeout faz o teste falhar.
+
+Com o stack completo ativo (incluindo frontend em `http://127.0.0.1:5173`) e as
+portas locais 80 e 443 livres:
+
+```powershell
+docker compose up -d --build
+npm --prefix qa ci
+Set-Location qa
+npx playwright install chromium
+Set-Location ..
+npm --prefix qa run test:e2e:browser
+```
+
+No runner Linux do GitHub Actions, instale também as dependências do sistema:
+
+```bash
+cd qa
+npx playwright install --with-deps chromium
+npm run test:e2e:browser
+```
+
+O teste usa um único worker e não aceita alvo por argumento ou variável de
+ambiente. Trace, vídeo e screenshots automáticos ficam desligados para evitar
+capturar senha, sessão ou token de propriedade. `qa/artifacts/browser-e2e/`
+recebe somente `results.json` sanitizado, com etapa, estados observados, ID do
+scan e validação da assinatura `%PDF-`; não registra credenciais nem token.
+O navegador do Playwright é encerrado pelo runner e o fixture é sempre fechado
+em `finally`. Este caso percorre a UI real; `api.system.test.mjs`,
+`local-flow.mjs` e `recovery-flow.mjs` continuam necessários para suas provas
+complementares de API, ZAP e recuperação do worker.
+
 ## Queda e recuperação real do worker
 
 ```powershell

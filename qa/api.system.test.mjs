@@ -86,9 +86,9 @@ scenario('API-01', 'login válido', '200 e token não vazio', async () => {
   assert.equal(r.status, 200);
   assert.ok(r.data.token?.length > 20);
 });
-scenario('API-02', 'cadastro duplicado', '400 sem criar segunda conta', async () => {
+scenario('API-02', 'cadastro duplicado', '409 sem criar segunda conta', async () => {
   const r = await request('POST', '/auth/register', { name: 'QA duplicado', email, password });
-  assert.equal(r.status, 400);
+  assert.equal(r.status, 409);
   assert.match(r.data.error, /cadastrado/i);
 });
 scenario('API-03', 'cadastro com senha curta', '400', async () => {
