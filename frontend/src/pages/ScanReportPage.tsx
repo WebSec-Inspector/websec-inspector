@@ -221,7 +221,7 @@ function Findings({ scan, transient,onAssessmentSaved }: { scan: ScanResponse; t
     );
   }
 
-  return <ScanFindings findings={scan.findings} onAssessmentSaved={onAssessmentSaved}/>;
+  return <ScanFindings key={scan.id} findings={scan.findings} onAssessmentSaved={onAssessmentSaved}/>;
 }
 
 function Shell({ children }: { children: React.ReactNode }) {

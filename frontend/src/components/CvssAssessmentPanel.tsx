@@ -2,10 +2,17 @@ import React,{useEffect,useRef,useState} from 'react';
 import {CVSS_METRICS,CvssView,CvssCalculation,getCvss,previewCvss,saveCvss} from '../services/cvss';
 import {toApiError} from '../lib/apiError';
 
-export default function CvssAssessmentPanel({findingId,onSaved}:{findingId:number;onSaved?:()=>void}){
-  return <Panel key={findingId} findingId={findingId} onSaved={onSaved}/>;
+interface Props {
+  findingId: number;
+  onSaved?: () => void;
+  onScoreChange?: (score: number | undefined) => void;
+  visible?: boolean;
 }
-function Panel({findingId,onSaved}:{findingId:number;onSaved?:()=>void}){
+
+export default function CvssAssessmentPanel(props: Props){
+  return <Panel key={props.findingId} {...props}/>;
+}
+function Panel({findingId,onSaved,onScoreChange,visible=true}: Props){
   const [data,setData]=useState<CvssView|null>(null),[values,setValues]=useState<Record<string,string>>({});
   const [calculation,setCalculation]=useState<CvssCalculation|null>(null),[justification,setJustification]=useState('');
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0);
@@ -21,6 +28,8 @@ function Panel({findingId,onSaved}:{findingId:number;onSaved?:()=>void}){
     }).catch(err=>{if(!controller.signal.aborted)setError(toApiError(err).message);});
     return ()=>{controller.abort();action.current?.abort();};
   },[findingId,refresh]);
+  const score = data?.assessment?.score;
+  useEffect(() => onScoreChange?.(score), [onScoreChange, score]);
   async function run(save:boolean){
     if(guard.current || !complete)return;guard.current=true;setBusy(true);setError('');
     const controller=new AbortController();action.current=controller;
@@ -35,6 +44,8 @@ function Panel({findingId,onSaved}:{findingId:number;onSaved?:()=>void}){
     }catch(err){if(!controller.signal.aborted)setError(toApiError(err).message);}
     finally{if(!controller.signal.aborted){guard.current=false;setBusy(false);}}
   }
+  if (!visible) return null;
+
   return <section aria-label="Avaliação CVSS" className="mt-5 border-t border-white/10 pt-4">
     <h4 className="font-medium">CVSS 4.0 Base</h4>
     {!data && !error && <p className="mt-2 text-sm text-slate-400">Consultando avaliação...</p>}
