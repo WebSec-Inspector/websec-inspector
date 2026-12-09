@@ -90,12 +90,16 @@ describe("Scans — interface real e respostas HTTP controladas", () => {
 
   test("SCAN-UI-06: renderiza achados e identifica score ZAP aproximado", async () => {
     localStorage.setItem("websec_token", "qa-token");
+    http.onGet("/findings/1/cvss").reply(200, { canAssess: false, assessment: null, history: [] });
     http.onGet("/scans/42").reply(200, { ...scan, status: "COMPLETED", findings: [{
       id: 1, owaspCategory: "A05", description: "Cabeçalho ausente", cvssScore: 5.5, severity: "MEDIUM", recommendation: "Configurar cabeçalho",
     }] });
     renderPage(<div />, "/scans/42");
     expect(await screen.findByText("Cabeçalho ausente")).toBeInTheDocument();
-    expect(screen.getByText(/Score aproximado ZAP: 5.5/)).toHaveTextContent("Configurar cabeçalho");
+    expect(screen.getByText("Score aproximado ZAP: 5.5")).toBeVisible();
+    expect(screen.queryByText("Configurar cabeçalho")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Detalhes de Cabeçalho ausente" }));
+    expect(screen.getByText("Configurar cabeçalho")).toBeVisible();
   });
 
   test("SCAN-UI-08: relatório mostra o alvo executado com porta e caminho", async () => {
