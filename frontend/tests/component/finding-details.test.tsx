@@ -1,11 +1,32 @@
 import React from 'react';
 import {afterEach,beforeEach,test,expect} from 'vitest';
 import {render,screen,fireEvent} from '@testing-library/react';
+import {within} from '@testing-library/react';
 import MockAdapter from 'axios-mock-adapter';
 import {api,Finding} from '../../src/services/api';
 import ScanFindings from '../../src/components/ScanFindings';
 
 let http:MockAdapter;
+test('shows summary fields and independently expands valid execution dates',async()=>{
+  http.onGet('/findings/2/cvss').reply(200,{canAssess:false,assessment:null,history:[]});
+  render(<ScanFindings findings={[
+    {...finding,executionTimestamp:'2026-12-09T14:00:00Z'},
+    {...finding,id:2,title:'Segundo',affectedUrl:null,executionTimestamp:'invalid'},
+  ]}/>);
+  const [first,second]=screen.getAllByRole('listitem');
+  expect(within(first).getByText('A05')).toBeVisible();
+  expect(within(first).getByText(finding.affectedUrl!)).toBeVisible();
+  const firstButton=within(first).getByRole('button');
+  const secondButton=within(second).getByRole('button');
+  fireEvent.click(firstButton);
+  fireEvent.click(secondButton);
+  expect(within(first).getByText('09/12/2026, 14:00:00')).toBeVisible();
+  expect(within(second).queryByText('Executado em (UTC)')).not.toBeInTheDocument();
+  fireEvent.click(firstButton);
+  expect(firstButton).toHaveAttribute('aria-expanded','false');
+  expect(secondButton).toHaveAttribute('aria-expanded','true');
+  await within(second).findByText(/CVSS ainda não avaliado/);
+});
 const finding={id:1,owaspCategory:'A05',description:'Cabeçalho ausente',cvssScore:5.5,severity:'MEDIUM',recommendation:'Configurar',title:'Cabeçalho',
   confidence:'High',affectedUrl:'https://example.invalid',affectedParameter:'q',evidence:'<script>alert(1)</script>',cweId:'16',wascId:null,technicalReference:'javascript:alert(1)',executionTimestamp:null} as Finding;
 beforeEach(()=>{http=new MockAdapter(api,{onNoMatch:'throwException'});http.onGet('/findings/1/cvss').reply(200,{canAssess:false,assessment:null,history:[]});});
