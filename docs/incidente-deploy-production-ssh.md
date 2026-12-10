@@ -24,3 +24,13 @@ O workflow `CI/CD` condiciona o deploy a `DEPLOY_ENABLED=true` e `DEPLOY_SSH_REA
 ## Situação
 
 Este registro documenta o diagnóstico e o procedimento. A conectividade da VM precisa ser restaurada no provedor/ambiente de produção; o workflow não deve ser marcado como pronto até que o SSH esteja acessível e autenticado.
+
+## Publicação automática por consulta da VM
+
+O canal `pull` usa apenas conexões HTTPS de saída da EC2. O GitHub Actions testa e publica as imagens, e o job `CD - Authorize VM pull` passa pelas regras do ambiente `production`. A VM consulta o GitHub a cada cinco minutos. Ela aceita somente a revisão atual da `main`, com CI/CD bem-sucedido e autorização para produção. O mesmo `deploy.sh` faz o backup, aplica a migração e verifica a revisão publicada e o bloqueio de varreduras.
+
+Antes de ativar, valide em uma cópia restaurada do banco e adote os volumes existentes no projeto Compose `websec-production`. Confirme que `/opt/websec-inspector/.env` e `.release.env` apontam para a configuração e a revisão que já estão em produção, com acesso para o usuário `websec`. Esse usuário precisa de acesso ao Docker. Se o GHCR negar pulls anônimos, configure para `websec` uma credencial de leitura para os três pacotes, fornecida diretamente ao Docker pelo operador.
+
+Instale `pull-release.py` em `/usr/local/lib/websec-inspector/` e as unidades `websec-deploy-pull.service` e `websec-deploy-pull.timer` em `/etc/systemd/system/`, com propriedade do root. Após integrar a mudança, configure `DEPLOY_ENABLED=true` e `DEPLOY_CHANNEL=pull` nas variáveis do repositório. Recarregue o systemd, habilite o timer e execute o CI/CD na `main`. O modo `pull` faz o job de SSH ser ignorado.
+
+Verifique o job de autorização, `journalctl -u websec-deploy-pull.service`, a revisão em `/version.txt` e a página de login. Uma tentativa de publicação malsucedida fica registrada em `.pull-attempt`. Antes de autorizar uma nova tentativa da mesma revisão, pare o timer, confira os logs e o estado da migração e então limpe esse registro. Para pausar o canal, desabilite o timer e defina `DEPLOY_ENABLED=false`.
