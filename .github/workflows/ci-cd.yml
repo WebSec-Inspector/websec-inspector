@@ -230,12 +230,23 @@ jobs:
           provenance: true
           sbom: true
 
+  authorize-pull:
+    name: CD - Authorize VM pull
+    needs: publish
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_CHANNEL == 'pull'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: {}
+    steps:
+      - name: Record authorized revision
+        run: echo "Production release authorized for VM pull at $GITHUB_SHA"
+
   deploy:
     name: CD - Production VM
     needs: publish
     # The repository switch is not enough: an operator must explicitly confirm
     # that the configured VM accepts the deploy key before production can run.
-    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_SSH_READY == 'true'
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true' && vars.DEPLOY_CHANNEL != 'pull' && vars.DEPLOY_SSH_READY == 'true'
     runs-on: ubuntu-latest
     environment: production
     permissions:

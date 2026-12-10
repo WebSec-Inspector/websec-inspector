@@ -1,0 +1,13 @@
+[Unit]
+Description=Install an authorized WebSec Inspector release
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=websec
+Group=websec
+Environment=HOME=/home/websec
+ExecStart=/usr/bin/python3 /usr/local/lib/websec-inspector/pull-release.py
+TimeoutStartSec=30min
