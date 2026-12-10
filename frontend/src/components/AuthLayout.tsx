@@ -7,9 +7,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
     <main className="auth-page">
       <header className="auth-header">
         <Link to="/login" className="brand" aria-label="WebSec Inspector — início">
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24"><path d="M12 2.5 20 5.7v5.6c0 5.1-3.4 8.5-8 10.2-4.6-1.7-8-5.1-8-10.2V5.7L12 2.5Z" fill="none" stroke="currentColor" strokeWidth="1.7"/><path d="m8.3 11.8 2.4 2.4 5-5.2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/></svg>
-          </span>
+          <img className="brand-mark" src={`${import.meta.env.BASE_URL}websec-logo.svg`} alt="" />
           <span>WebSec <b>Inspector</b></span>
         </Link>
       </header>

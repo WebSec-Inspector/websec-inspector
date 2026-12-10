@@ -13,8 +13,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid #5bb7
 .auth-header{height:88px;flex-shrink:0;border-bottom:1px solid #1c3d60;display:flex;align-items:center;padding:0 clamp(24px,5vw,64px)}
 .brand{display:inline-flex;align-items:center;gap:12px;color:#f2f6fc;text-decoration:none;font-size:20px;font-weight:600;letter-spacing:-.5px}
 .brand b{color:#1685f8}
-.brand-mark{width:40px;height:40px;display:grid;place-items:center;border:1px solid #1685f8;border-radius:10px;background:rgba(22,133,248,.1);color:#1685f8;flex:none}
-.brand-mark svg{width:23px;height:23px}
+.brand-mark{width:40px;height:40px;flex:none}
 .auth-main{width:100%;max-width:1600px;margin:auto;flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,480px);align-items:center;gap:clamp(35px,6vw,100px);padding:36px clamp(24px,6vw,96px) 36px clamp(24px,4.5vw,64px)}
 .auth-story{min-width:0;display:flex;flex-direction:column;align-items:center;gap:24px}
 .security-art{position:relative;width:min(100%,620px);height:clamp(300px,40vw,500px);overflow:hidden;border-radius:24px;background:#031226 url("./assets/security-illustration.png") center / cover no-repeat;box-shadow:0 18px 56px rgba(0,0,0,.26)}
