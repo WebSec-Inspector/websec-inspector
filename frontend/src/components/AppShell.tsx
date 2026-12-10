@@ -29,7 +29,7 @@ const adminNavigation = [
 function Brand() {
   return (
     <Link to="/" className="app-brand" aria-label="WebSec Inspector, início">
-      <img className="app-brand__mark" src={`${import.meta.env.BASE_URL}websec-logo.svg`} alt="" />
+      <img className="app-brand__mark" src={`${import.meta.env.BASE_URL}websec-logo-current.svg`} alt="" />
       <span>WebSec <b>Inspector</b></span>
     </Link>
   );
