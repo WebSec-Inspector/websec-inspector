@@ -57,27 +57,7 @@
 .app-brand__mark {
   width: 40px;
   height: 40px;
-  display: grid;
   flex: none;
-  place-items: center;
-  border: 1px solid var(--color-ws-accent);
-  border-radius: 10px;
-  color: var(--color-ws-accent);
-  background: rgba(22, 133, 248, 0.1);
-}
-
-.app-brand__mark svg {
-  width: 23px;
-  height: 23px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.45;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.app-brand__mark path:first-child {
-  fill: none;
 }
 
 .app-account {
