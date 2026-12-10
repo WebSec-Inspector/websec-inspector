@@ -30,6 +30,16 @@ class MigrationManifestTests(unittest.TestCase):
         self.assertIsNone(check_values('role', definition.replace('(role)', '(lower((role)::text))')))
         self.assertIsNone(check_values('role', definition.replace("'GERENTE'", "'CLIENTE'")))
 
+    def test_check_values_accepts_casts_from_restored_postgres_dump(self):
+        from worker.schema_migrations import check_values
+        definition = ("CHECK (((role)::text = ANY (ARRAY[('CLIENTE'::character varying)::text, "
+                      "('GERENTE'::character varying)::text, ('ADMINISTRADOR'::character varying)::text])))")
+        self.assertEqual({'CLIENTE', 'GERENTE', 'ADMINISTRADOR'}, check_values('role', definition))
+        self.assertIsNone(check_values('role', definition.replace('= ANY', '<> ALL')))
+        self.assertIsNone(check_values('role', definition.replace("'GERENTE'", "'CLIENTE'")))
+        self.assertIsNone(check_values('role', definition.replace("('GERENTE'::character varying)::text",
+                                                                  "upper('GERENTE'::text)")))
+
 
 @unittest.skipUnless(os.getenv("TEST_POSTGRES_DSN"), "TEST_POSTGRES_DSN not configured")
 class SchemaMigrationTests(unittest.TestCase):

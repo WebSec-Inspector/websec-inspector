@@ -28,16 +28,14 @@ if 'pg_dump' in a:
 if 'pg_restore' in a:
     content=sys.stdin.buffer.read()
     sys.exit(9 if os.environ.get('BAD_DUMP')=='1' or content!=b'dump-fixture' else 0)
-if 'ps' in a:
-    if os.environ.get('NO_WORKER')!='1':print('c'*64)
+if 'ps' in a and a[-1]=='backend':
+    if os.environ.get('NO_BACKEND')!='1':print('c'*64)
     sys.exit(0)
 if a and a[0]=='cp':
     if os.environ.get('BAD_REPORTS')=='1':sys.stdout.buffer.write(b'invalid-tar');sys.exit(0)
     with tarfile.open(fileobj=sys.stdout.buffer,mode='w|') as archive:
         data=b'report-fixture';entry=tarfile.TarInfo('scan-42.pdf');entry.size=len(data);archive.addfile(entry,io.BytesIO(data))
     sys.exit(0)
-if 'worker' in a and 'exec' in a:
-    print('service worker is not running',file=sys.stderr);sys.exit(1)
 sys.exit(2)
 ''')
         fake.chmod(0o755)
@@ -47,7 +45,7 @@ sys.exit(2)
         return subprocess.run(['bash',str(SCRIPT)],env=dict(self.env,**overrides),capture_output=True,text=True)
     def calls(self):return [json.loads(line) for line in self.events.read_text().splitlines()]
 
-    def test_stopped_worker_is_copied_without_starting_it(self):
+    def test_reports_are_copied_from_backend_without_starting_a_service(self):
         result=self.run_backup()
         self.assertEqual(0,result.returncode,result.stderr)
         self.assertIn('Backup created:',result.stdout)
@@ -68,8 +66,8 @@ sys.exit(2)
         self.assertTrue(any('pg_restore' in c for c in self.calls()))
         self.assertFalse(any(c[0]=='cp' for c in self.calls()))
 
-    def test_missing_worker_fails_without_a_success_message(self):
-        result=self.run_backup(NO_WORKER='1')
+    def test_missing_backend_fails_without_a_success_message(self):
+        result=self.run_backup(NO_BACKEND='1')
         self.assertNotEqual(0,result.returncode)
         self.assertNotIn('Backup created:',result.stdout)
 
