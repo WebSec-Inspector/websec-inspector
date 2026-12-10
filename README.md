@@ -1,6 +1,4 @@
-# WebSec Inspector
-
-<img src="frontend/public/websec-logo.svg" width="72" alt="Logo do WebSec Inspector" />
+# <img src="frontend/public/websec-logo.svg" width="72" alt="Logo do WebSec Inspector" /> WebSec Inspector
 
 **Fábrica de Software 2026.2 — UTFPR — Time 5**
 
