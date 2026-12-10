@@ -48,13 +48,22 @@
 
 ## Responsabilidades por frente
 
-- Produto/PO (referência funcional):
-- QA (responsabilidade funcional):
-- Operação/Infra (responsabilidade funcional):
+- Fonte dos responsáveis funcionais (ex.: `docs/equipe.md`):
+- Produto/PM/PO — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- Arquitetura/Tech Lead — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- Back-end — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- Front-end — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- UX/UI — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- Segurança/OWASP/CVSS — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- Dados/IA — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- QA — responsável nominal, colaboradores e links para issues/PRs/atividades:
+- Operação/Infra/DevOps — responsável nominal, colaboradores e links para issues/PRs/atividades:
 - Executor das atividades deste ciclo: Jaçanã Ferreira da Silva
 
-Os papéis acima identificam referências funcionais do projeto. Não indicam
-delegação ou transferência das atividades deste ciclo.
+Identifique os responsáveis nominais conforme a fonte da equipe e vincule cada
+frente a atividades, issues ou PRs verificáveis. Diferencie uma atribuição
+registrada no GitHub de uma referência contextual; declare quando não houver
+registro de atribuição ou evidência de execução individual. Não infira autoria.
 
 ## Divergências, riscos e itens não verificados
 
