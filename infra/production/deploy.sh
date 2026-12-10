@@ -51,7 +51,7 @@ stop_running_apps() {
     local running service
     local services=()
     running=$(compose "$candidate" "$release" ps --services --status running)
-    for service in backend worker; do
+    for service in backend worker zap; do
         if grep -Fxq "$service" <<<"$running"; then
             services+=("$service")
         fi
@@ -62,7 +62,7 @@ stop_running_apps() {
 }
 
 compose "$candidate" "$release" config --quiet
-compose "$candidate" "$release" pull
+compose "$candidate" "$release" pull postgres redis migrate backend frontend caddy
 if $had_previous; then
     WEBSEC_ROOT="$root" WEBSEC_RELEASE_ENV="$previous" bash "$release/backup.sh"
 fi
@@ -81,7 +81,7 @@ rollback() {
         # Never start an older application against an upgraded schema.
         # Stop both services even when Docker does not report them as running:
         # a failed/partial `up` can leave containers that must stay down.
-        compose "$candidate" "$release" stop backend worker || true
+        compose "$candidate" "$release" stop backend worker zap || true
         echo 'Schema migration may have committed; automatic image rollback blocked. Keep maintenance and recover with a schema-compatible release or restore the verified backup.' >&2
         exit "$failure"
     fi
@@ -90,7 +90,7 @@ rollback() {
         mv "$candidate" "$root/.release.env"
         local old_dir
         old_dir=$(sed -n 's/^RELEASE_DIR=//p' "$root/.release.env")
-        if [[ -d $old_dir ]] && compose "$root/.release.env" "$old_dir" up -d --wait --wait-timeout 600; then
+        if [[ -d $old_dir ]] && compose "$root/.release.env" "$old_dir" up -d --wait --wait-timeout 600 caddy; then
             echo 'Deployment failed; previous images and configuration restored.' >&2
         else
             echo 'Deployment and rollback failed; operator intervention required.' >&2
@@ -106,13 +106,24 @@ stop_running_apps
 compose "$candidate" "$release" up -d --wait --wait-timeout 120 postgres redis
 migration_may_have_committed=true
 compose "$candidate" "$release" run --rm --no-deps migrate
-compose "$candidate" "$release" up -d --wait --wait-timeout 600
+compose "$candidate" "$release" up -d --wait --wait-timeout 600 caddy
 host=$(sed -n 's/^SITE_HOST=//p' "$root/.env" | head -n 1)
 [[ $host =~ ^[a-zA-Z0-9.-]+$ ]] || { echo 'Invalid SITE_HOST.' >&2; false; }
 curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 5 \
     --connect-timeout 10 --max-time 20 "https://$host/" >/dev/null
 actual_sha=$(curl --fail --silent --show-error --connect-timeout 10 --max-time 20 "https://$host/version.txt")
 [[ $actual_sha == "$sha" ]] || { echo 'Published version does not match deployment commit.' >&2; false; }
+running=$(compose "$candidate" "$release" ps --services --status running)
+if grep -Eq '^(worker|zap)$' <<<"$running"; then
+    echo 'Unexpected scanner services are running.' >&2
+    false
+fi
+# Probe paths without a controller action so a missing proxy rule creates no work.
+for path in scans verification-challenges; do
+    status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+        --connect-timeout 10 --max-time 20 --request POST "https://$host/api/$path/__deployment_probe__")
+    [[ $status == 503 ]] || { echo 'Scan write routes are not blocked.' >&2; false; }
+done
 mv "$candidate" "$root/.release.env"
 ln -sfn "$release" "$root/current"
 echo "Deployment verified: $sha"

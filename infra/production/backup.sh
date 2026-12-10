@@ -11,10 +11,10 @@ compose=(docker compose --project-name websec-production --env-file "$root/.env"
 "${compose[@]}" exec -T postgres pg_dump -U websec -d websec --format=custom > "$backup_dir/postgres.dump"
 test -s "$backup_dir/postgres.dump"
 "${compose[@]}" exec -T postgres pg_restore --list < "$backup_dir/postgres.dump" > "$backup_dir/database-archive-list.txt"
-worker=$("${compose[@]}" ps --all --quiet worker)
-[[ $worker =~ ^[a-f0-9]{12,64}$ ]] || { echo 'Exactly one existing worker container is required to locate reports.' >&2; exit 2; }
-# Docker can archive from a stopped container; never start a scanner for backup.
-docker cp "$worker:/data/reports/." - | gzip > "$backup_dir/reports.tar.gz"
+backend=$("${compose[@]}" ps --all --quiet backend)
+[[ $backend =~ ^[a-f0-9]{12,64}$ ]] || { echo 'Exactly one existing backend container is required to locate reports.' >&2; exit 2; }
+# The backend exposes the reports volume read-only, including when stopped.
+docker cp "$backend:/data/reports/." - | gzip > "$backup_dir/reports.tar.gz"
 gzip -t "$backup_dir/reports.tar.gz"
 report_bytes=$(gzip -dc "$backup_dir/reports.tar.gz" | wc -c)
 (( report_bytes >= 1024 && report_bytes % 512 == 0 )) || { echo 'Invalid reports tar archive size.' >&2; exit 2; }

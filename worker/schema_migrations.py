@@ -48,16 +48,20 @@ EXPECTED_CHECKS = {
 def check_values(column, definition):
     """Values of `column IN (...)` as PostgreSQL renders it, else None.
 
-    Only that exact shape is accepted: a NOT IN, a function applied to the
-    column or any other expression with the same literals is not a domain list.
+    PostgreSQL may cast the array to text[] or cast each literal to text
+    after a dump and restore. Other expressions are not domain lists.
     """
     import re
-    match = re.fullmatch(rf'CHECK \(\(\({re.escape(column)}\)::text = ANY '
-                         r'\(\(ARRAY\[(.*)\]\)::text\[\]\)\)\)', definition)
+    prefix = rf'CHECK \(\(\({re.escape(column)}\)::text = ANY '
+    match = re.fullmatch(prefix + r'\(\(ARRAY\[(.*)\]\)::text\[\]\)\)\)', definition)
+    literal = r"'([A-Z_]+)'::character varying"
+    if not match:
+        match = re.fullmatch(prefix + r'\(ARRAY\[(.*)\]\)\)\)', definition)
+        literal = r"\('([A-Z_]+)'::character varying\)::text"
     if not match:
         return None
     items = match.group(1).split(', ')
-    values = [re.fullmatch(r"'([A-Z_]+)'::character varying", item) for item in items]
+    values = [re.fullmatch(literal, item) for item in items]
     if not all(values):
         return None
     result = [value.group(1) for value in values]

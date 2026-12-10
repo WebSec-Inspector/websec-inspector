@@ -56,6 +56,8 @@ if '--preflight' in args and os.environ.get('FAIL_PREFLIGHT') == '1': sys.exit(1
 if 'run' in args and 'migrate' in args and '--preflight' not in args and os.environ.get('FAIL_MIGRATION') == '1': sys.exit(14)
 if 'up' in args and args[-1] != 'redis' and tag.endswith('b' * 40) and os.environ.get('FAIL_APP') == '1': sys.exit(15)
 if pathlib.Path(sys.argv[0]).name == 'curl' and os.environ.get('FAIL_HTTPS') == '1': sys.exit(22)
+if pathlib.Path(sys.argv[0]).name == 'curl' and 'POST' in args:
+    print(os.environ.get('SCAN_WRITE_STATUS', '503'), end='')
 if pathlib.Path(sys.argv[0]).name == 'curl' and args[-1].endswith('/version.txt'):
     print(os.environ.get('VERSION_SHA', 'b' * 40))
 ''')
@@ -73,7 +75,7 @@ if pathlib.Path(sys.argv[0]).name == 'curl' and args[-1].endswith('/version.txt'
         old.mkdir(parents=True)
         (old / "compose.yml").write_text("services: {}\n")
         (self.root / ".release.env").write_text(f"IMAGE_TAG=sha-{OLD_SHA}\nRELEASE_DIR={old}\n")
-        self.running_services.write_text("backend\nworker\n")
+        self.running_services.write_text("backend\nworker\nzap\n")
 
     @unittest.skipUnless(os.name == "posix", "POSIX file permissions are required")
     def test_unreadable_release_metadata_is_recovered_from_current(self):
@@ -120,6 +122,7 @@ if pathlib.Path(sys.argv[0]).name == 'curl' and args[-1].endswith('/version.txt'
         self.assertEqual((self.root / ".release.env").read_text(), before)
         starts = [event["tag"] for event in self.calls() if "up" in event["args"]]
         self.assertEqual(starts, [f"sha-{NEW_SHA}",f"sha-{OLD_SHA}"])
+        self.assertEqual("caddy", [c for c in self.calls() if "up" in c["args"]][-1]["args"][-1])
         self.assertFalse(any('run' in c['args'] and 'migrate' in c['args'] and '--preflight' not in c['args'] for c in self.calls()))
 
     def test_failed_https_verification_restores_previous_version(self):
@@ -133,8 +136,20 @@ if pathlib.Path(sys.argv[0]).name == 'curl' and args[-1].endswith('/version.txt'
         result = self.run_deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"sha-{NEW_SHA}", (self.root / ".release.env").read_text())
+        starts = [event["args"] for event in self.calls() if "up" in event["args"]]
+        self.assertEqual(["postgres", "redis"], starts[0][-2:])
+        self.assertEqual("caddy", starts[-1][-1])
+        stops = [event["args"] for event in self.calls() if "stop" in event["args"]]
+        self.assertEqual(["backend", "worker", "zap"], stops[0][-3:])
         for event in self.calls():
             self.assertFalse(set(event["args"]) & {"down", "--volumes", "volume", "prune"})
+
+    def test_open_scan_routes_block_release_activation(self):
+        self.previous()
+        result = self.run_deploy(SCAN_WRITE_STATUS="404")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn(f"sha-{OLD_SHA}", (self.root / ".release.env").read_text())
+        self.assertIn("Scan write routes are not blocked", result.stderr)
 
     def test_fresh_deploy_skips_stop_when_no_app_services_are_running(self):
         result = self.run_deploy()
@@ -170,7 +185,7 @@ if pathlib.Path(sys.argv[0]).name == 'curl' and args[-1].endswith('/version.txt'
         self.assertIn('automatic image rollback blocked', result.stderr)
         old_starts = [c for c in self.calls() if 'up' in c['args'] and c['tag'] == f'sha-{OLD_SHA}']
         self.assertEqual([], old_starts)
-        self.assertEqual(['backend', 'worker'], self.calls()[-1]['args'][-2:])
+        self.assertEqual(['backend', 'worker', 'zap'], self.calls()[-1]['args'][-3:])
 
     def test_migration_occurs_after_stop_and_before_application_start(self):
         self.previous()

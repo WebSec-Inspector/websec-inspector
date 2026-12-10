@@ -1,7 +1,14 @@
 {$SITE_HOST} {
     encode zstd gzip
+    @scanWrite {
+        method POST
+        path /api/scans /api/scans/* /api/verification-challenges /api/verification-challenges/*
+    }
     handle /api/* {
-        reverse_proxy backend:8080
+        route {
+            respond @scanWrite "Varreduras indisponíveis neste ambiente." 503
+            reverse_proxy backend:8080
+        }
     }
     handle {
         reverse_proxy frontend:5173
