@@ -56,6 +56,8 @@ websec-inspector/
 
 ## Como executar
 
+**Tutorial de instalação em vídeo:** [assistir no YouTube](https://www.youtube.com/watch?v=Q9iMTkskniA).
+
 ### 1. Pré-requisitos
 
 É necessário estar habilitado a virtualização na BIOS. O projeto é executado pelo Docker Compose. Não é necessário instalar Java, Node.js, Python, PostgreSQL, Redis ou OWASP ZAP separadamente para o ambiente definido neste repositório: esses componentes são fornecidos pelos próprios containers e imagens do `docker-compose.yml`.
