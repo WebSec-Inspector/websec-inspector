@@ -4,6 +4,11 @@ from datetime import datetime, timezone
 from typing import Any
 import re
 
+try:
+    from .owasp_tags import category_from_zap_tags
+except ImportError:
+    from owasp_tags import category_from_zap_tags
+
 
 class ZapParsingError(ValueError):
     """Raised when the ZAP response does not match the expected alert format."""
@@ -84,11 +89,14 @@ def parse_zap_alerts(alerts: Any) -> list[dict[str, Any]]:
         severity, cvss_score = RISK_LEVELS[risk.lower()]
         cwe_id = _identifier(alert.get("cweid"))
         wasc_id = _identifier(alert.get("wascid"))
+        owasp_category = category_from_zap_tags(alert.get("tags"))
+        if owasp_category is None:
+            owasp_category = f"CWE-{cwe_id}" if cwe_id else (f"WASC-{wasc_id}" if wasc_id else "N/A")
         findings.append({
             "zap_rule_id": _rule_id(alert),
             "http_method": _method(alert.get('method')),
             "title": title,
-            "owasp_category": f"CWE-{cwe_id}" if cwe_id else (f"WASC-{wasc_id}" if wasc_id else "N/A"),
+            "owasp_category": owasp_category,
             "description": _optional_text(alert.get("description")) or title,
             "severity": severity,
             "cvss_score": cvss_score,

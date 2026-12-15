@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,6 +39,14 @@ class DeadlineTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 run_scan('https://example.invalid',Mock(side_effect=AssertionError('unexpected heartbeat')),
                          api=FakeApi(),api_request_timeout_seconds=value)
+
+    def test_active_scan_thread_count_is_bounded_before_network(self):
+        from worker.zap_runner import run_scan
+        for value in ['0','9','one']:
+            with self.subTest(value=value), patch.dict('os.environ',{'ZAP_ACTIVE_SCAN_THREADS_PER_HOST':value}), \
+                 self.assertRaises(ValueError):
+                run_scan('https://example.invalid',Mock(side_effect=AssertionError('unexpected heartbeat')),
+                         api=FakeApi())
 
     def test_http_response_drip_cannot_extend_total_request_deadline(self):
         from worker.zap_runner import ZapApi
@@ -84,6 +92,7 @@ class DeadlineTests(unittest.TestCase):
         self.assertEqual([], run_scan('https://example.invalid', beat, api=api,
                                      clock=clock.time, sleep=clock.sleep))
         self.assertTrue(any(c[:3] == ('ascan', 'status', {'scanId': '23'}) for c in api.calls))
+        self.assertTrue(any(c[:3] == ('ascan', 'setOptionThreadPerHost', {'Integer': 1}) for c in api.calls))
         self.assertTrue(all(0 < c[3] <= 30 for c in api.calls))
         self.assertTrue(any(c[3] == 30 for c in api.calls))
         self.assertGreater(beat.call_count, 1)

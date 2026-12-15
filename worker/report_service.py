@@ -123,10 +123,10 @@ def executive_summary_lines(findings):
                          if c and c.upper() != 'N/A')
     if categories:
         top = sorted(categories.items(), key=lambda item: (-item[1], item[0]))[:3]
-        lines.append('Categorias (CWE/WASC) mais frequentes: '
+        lines.append('Classificações registradas mais frequentes (OWASP/CWE/WASC): '
                      + ', '.join(f'{name} ({count})' for name, count in top) + '.')
     else:
-        lines.append('Nenhum achado possui categoria (CWE/WASC) registrada.')
+        lines.append('Nenhum achado possui mapeamento OWASP ou identificador CWE/WASC registrado.')
     return lines
 
 
@@ -253,7 +253,7 @@ def generate_pdf_report(scan_id: int, hostname: str, findings: list[dict], *, me
                 field('Avaliado em (UTC)',moment(finding.get('cvss_assessed_at')))]
         else:
             story.append(paragraph('CVSS ainda não avaliado; o risco ZAP abaixo não determina métricas CVSS.'))
-        for label, key_name in [('Categoria (CWE/WASC)','owasp_category'),('Severidade','severity'),
+        for label, key_name in [('Mapeamento OWASP ou identificador CWE/WASC','owasp_category'),('Severidade','severity'),
              ('Score aproximado (não CVSS)','cvss_score'),('Confiança','confidence'),
              ('URL afetada','affected_url'),('Parâmetro','affected_parameter'),('CWE','cwe_id'),('WASC','wasc_id')]:
             story.append(field(label,finding.get(key_name)))

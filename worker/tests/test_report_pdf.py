@@ -164,13 +164,13 @@ class ExecutiveSummaryTests(unittest.TestCase):
         self.assertNotIn('0 URL', text)
         self.assertIn('Não há achados com risco classificado', text)
         self.assertNotIn('Maior severidade', text)
-        self.assertIn('Nenhum achado possui categoria (CWE/WASC) registrada.', text)
+        self.assertIn('Nenhum achado possui mapeamento OWASP ou identificador CWE/WASC registrado.', text)
 
     def test_na_category_is_excluded_from_top_categories(self):
         findings = [{'severity': 'LOW', 'owasp_category': 'N/A', 'affected_url': 'https://e.invalid'}] * 3 + \
                    [{'severity': 'MEDIUM', 'owasp_category': 'WASC-15', 'affected_url': 'https://e.invalid'}]
         text = '\n'.join(report_service.executive_summary_lines(findings))
-        self.assertIn('Categorias (CWE/WASC) mais frequentes: WASC-15 (1).', text)
+        self.assertIn('Classificações registradas mais frequentes (OWASP/CWE/WASC): WASC-15 (1).', text)
         self.assertIn('Maior severidade encontrada: MEDIUM (1 achado(s)).', text)
 
 
@@ -188,7 +188,7 @@ class ReportContentTests(unittest.TestCase):
                          'Metodologia de classificação', 'Não emitido pelo ZAP',
                          'Foram registrados 3 achado(s) em 2 URL(s) afetada(s) distinta(s).',
                          'Maior severidade encontrada: HIGH (1 achado(s)).',
-                         'Categorias (CWE/WASC) mais frequentes: CWE-79 (2), CWE-693 (1).',
+                         'Classificações registradas mais frequentes (OWASP/CWE/WASC): CWE-79 (2), CWE-693 (1).',
                          'ID do achado persistido: 11', 'Regra ZAP (pluginId/alertRef): 40012',
                          'Método HTTP: POST', 'Horário do alerta ZAP (UTC): 2026-01-02T03:04:05+00:00',
                          'Regra ZAP (pluginId/alertRef): Não registrado', '<b>x</b>']:

@@ -4,6 +4,8 @@ import br.utfpr.websec.dto.ScanResponse;
 import br.utfpr.websec.dto.ScanRequest;
 import br.utfpr.websec.dto.UpdateScanRequest;
 import br.utfpr.websec.exception.ResourceNotFoundException;
+import br.utfpr.websec.exception.ScanLimitExceededException;
+import br.utfpr.websec.config.ScanSubmissionLimits;
 import br.utfpr.websec.model.Domain;
 import br.utfpr.websec.model.Scan;
 import br.utfpr.websec.model.User;
@@ -52,7 +54,8 @@ class ScanServiceAuthorizationTest {
         verification = mock(DomainVerificationService.class);
         bypass = mock(DevelopmentBypassService.class);
         service = new ScanService(users, domains, scans, findings, redis, verification,
-                new AccessControlService(), bypass, mock(VerificationChallengeService.class));
+                new AccessControlService(), bypass, mock(VerificationChallengeService.class),
+                new ScanSubmissionLimits(5, 2, 20, 5));
 
         client = user(1L, User.Role.CLIENTE);
         otherClient = user(2L, User.Role.CLIENTE);
@@ -98,6 +101,48 @@ class ScanServiceAuthorizationTest {
         assertEquals("localhost", response.hostname());
         assertEquals("PENDING_VERIFICATION", response.status());
         verify(domains).findCanonicalDomains("localhost", client.getId());
+    }
+
+    @Test
+    void permiteSubmeterDominioAindaSemDnsParaProvaPosterior() {
+        String hostname = "not-yet-published-" + java.util.UUID.randomUUID() + ".example.invalid";
+        when(domains.findCanonicalDomains(hostname, client.getId())).thenReturn(List.of());
+
+        ScanResponse response = service.submitUrl(client.getEmail(),
+                new ScanRequest("https://" + hostname, null, null));
+
+        assertEquals(hostname, response.hostname());
+        assertEquals("PENDING_VERIFICATION", response.status());
+    }
+
+    @Test
+    void submissaoBloqueiaLimitePorHoraAntesDePersistir() {
+        when(scans.countSubmissionsSince(eq(client.getId()), any(java.time.Instant.class))).thenReturn(5L);
+
+        assertThrows(ScanLimitExceededException.class, () -> service.submitUrl(client.getEmail(),
+                new ScanRequest("http://localhost", null, null)));
+        verify(scans, never()).save(any(Scan.class));
+        verify(domains, never()).findCanonicalDomains(anyString(), anyLong());
+    }
+
+    @Test
+    void submissaoBloqueiaQuantidadeDeScansAtivosAntesDePersistir() {
+        when(scans.countActiveForOwner(eq(client.getId()), anyList())).thenReturn(2L);
+
+        assertThrows(ScanLimitExceededException.class, () -> service.submitUrl(client.getEmail(),
+                new ScanRequest("http://localhost", null, null)));
+        verify(scans, never()).save(any(Scan.class));
+        verify(domains, never()).findCanonicalDomains(anyString(), anyLong());
+    }
+
+    @Test
+    void gerenteTemCotaAgregadaAoEnviarParaVariosClientes() {
+        when(scans.countSubmissionsCreatedBySince(eq(manager.getId()), any(java.time.Instant.class))).thenReturn(20L);
+
+        assertThrows(ScanLimitExceededException.class, () -> service.submitUrl(manager.getEmail(),
+                new ScanRequest("http://localhost", "Scan do cliente", client.getId())));
+        verify(scans, never()).save(any(Scan.class));
+        verify(domains, never()).findCanonicalDomains(anyString(), anyLong());
     }
 
     @Test

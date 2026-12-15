@@ -5,7 +5,7 @@ import { randomUUID, createHmac } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const base = process.env.QA_API_URL || 'http://localhost:8080/api';
+const base = process.env.QA_API_URL || 'http://127.0.0.1:5173/api';
 assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname), 'QA_API_URL deve apontar para localhost');
 const run = randomUUID();
 const password = `QA-${randomUUID()}!`;

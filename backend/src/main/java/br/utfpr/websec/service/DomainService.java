@@ -53,7 +53,6 @@ public class DomainService {
                     .orElseThrow(() -> new ResourceNotFoundException("Proprietário não encontrado"));
             access.requireResourceScope(actor, requestedOwner);
         }
-        DomainHostname.ensureExists(hostname);
         User owner = users.findByIdForDomainCreation(requestedOwner.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Proprietário não encontrado"));
         access.requireResourceScope(actor, owner);

@@ -11,6 +11,8 @@ from urllib.parse import urlencode
 
 log = logging.getLogger('scan_worker')
 DEFAULT_API_REQUEST_TIMEOUT_SECONDS = 30.0
+DEFAULT_ACTIVE_SCAN_THREADS_PER_HOST = 1
+MAX_ACTIVE_SCAN_THREADS_PER_HOST = 8
 
 
 class ZapApi:
@@ -49,6 +51,13 @@ def run_scan(target_url, heartbeat, *, api=None, timeout_seconds=None,
                             else os.getenv('ZAP_API_REQUEST_TIMEOUT_SECONDS', DEFAULT_API_REQUEST_TIMEOUT_SECONDS))
     if not math.isfinite(request_timeout) or request_timeout <= 0:
         raise ValueError('ZAP API request timeout must be positive and finite')
+    try:
+        threads_per_host = int(os.getenv('ZAP_ACTIVE_SCAN_THREADS_PER_HOST',
+                                         str(DEFAULT_ACTIVE_SCAN_THREADS_PER_HOST)))
+    except ValueError:
+        raise ValueError('ZAP active scan threads per host must be an integer from 1 to 8') from None
+    if not 1 <= threads_per_host <= MAX_ACTIVE_SCAN_THREADS_PER_HOST:
+        raise ValueError('ZAP active scan threads per host must be an integer from 1 to 8')
     deadline = clock()+budget
     jobs = []
 
@@ -71,6 +80,7 @@ def run_scan(target_url, heartbeat, *, api=None, timeout_seconds=None,
         # jobs/session before accepting another target on this dedicated instance.
         call('spider','action','stopAllScans')
         call('ascan','action','stopAllScans')
+        call('ascan','action','setOptionThreadPerHost',{'Integer':threads_per_host})
         call('core','action','newSession',{'overwrite':'true'})
         spider = str(call('spider','action','scan',{'url':target_url})['scan'])
         if not spider.isdigit(): raise RuntimeError('Invalid ZAP spider identifier')

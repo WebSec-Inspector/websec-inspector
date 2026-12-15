@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import MockAdapter from "axios-mock-adapter";
 import { api } from "../../src/services/api";
+import AppShell from "../../src/components/AppShell";
 import ScanListPage from "../../src/pages/ScanListPage";
 import * as scanList from "../../src/services/scanList";
 import { renderPage } from "../helpers";
@@ -28,7 +29,8 @@ it("pages on the server, shows metadata and resets page on status changes", asyn
     return [200, config.params.status ? page([row(3, "INFORMATIONAL")]) :
       page([row(config.params.page === 1 ? 2 : 1, config.params.page === 1 ? null : "CRITICAL")], config.params.page, 21)];
   });
-  renderPage(<ScanListPage />, "/test");
+  renderPage(<AppShell><ScanListPage /></AppShell>, "/test");
+  expect(screen.getAllByRole("main")).toHaveLength(1);
   expect(await screen.findByRole("link", {name: "Execução 1"})).toHaveAttribute("href", "/scans/1");
   expect(screen.getByText("Crítico")).toBeInTheDocument();
   expect(screen.getByText("Domínio arquivado")).toBeInTheDocument();

@@ -5,8 +5,8 @@ services:
       args:
         VITE_API_URL: /api
         APP_REVISION: ${APP_REVISION:-staging}
-    # Keep the direct port available for local diagnostics. The public entry
-    # point for this overlay is the Caddy service below.
+    # Nginx serves the frontend and forwards local /api and OpenAPI requests
+    # over the internal app network. Caddy remains an optional staging entry.
 
   caddy:
     image: caddy:2.11.2-alpine

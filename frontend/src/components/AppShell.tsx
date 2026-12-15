@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import houseIcon from "../assets/figma/house.svg";
@@ -39,40 +39,49 @@ export default function AppShell({ children, mode = "user" }: AppShellProps) {
   const { currentUser, logout } = useAuth();
   const location = useLocation();
   const [accountOpen, setAccountOpen] = useState(false);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
   const navigation = mode === "admin" ? adminNavigation : userNavigation;
 
   useEffect(() => setAccountOpen(false), [location.pathname]);
 
   return (
     <div className={"app-shell app-shell--" + mode}>
+      <a className="skip-link" href="#app-main-content">Pular para o conteúdo principal</a>
       <header className="app-header">
         <Brand />
-        <div className="app-account">
+        <div
+          className="app-account"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && accountOpen) {
+              setAccountOpen(false);
+              accountTrigger.current?.focus();
+            }
+          }}
+        >
           <button
+            ref={accountTrigger}
             type="button"
             className="app-account__trigger"
-            aria-haspopup="menu"
             aria-expanded={accountOpen}
+            aria-controls="app-account-menu"
             onClick={() => setAccountOpen((open) => !open)}
           >
             <span>{currentUser?.name || "Minha conta"}</span>
             <img src={chevronDownIcon} alt="" aria-hidden="true" />
           </button>
-          {accountOpen && (
-            <div className="app-account__menu" role="menu">
-              <div className="app-account__identity">
-                <strong>{currentUser?.name || "Conta WebSec"}</strong>
-                <span>{currentUser?.email || "Perfil autenticado"}</span>
-              </div>
-              <Link to="/conta" role="menuitem">
-                Minha conta
-              </Link>
-              <button type="button" role="menuitem" onClick={logout}>
-                <img src={logoutIcon} alt="" aria-hidden="true" />
-                Sair
-              </button>
+          <div id="app-account-menu" className="app-account__menu" hidden={!accountOpen}>
+            <div className="app-account__identity">
+              <strong>{currentUser?.name || "Conta WebSec"}</strong>
+              <span>{currentUser?.email || "Perfil autenticado"}</span>
             </div>
-          )}
+            <Link to="/conta">
+              Minha conta
+            </Link>
+            <button type="button" onClick={logout}>
+              <img src={logoutIcon} alt="" aria-hidden="true" />
+              Sair
+            </button>
+          </div>
         </div>
       </header>
 
@@ -81,7 +90,7 @@ export default function AppShell({ children, mode = "user" }: AppShellProps) {
           {mode === "admin" && (
             <div className="app-sidebar__context">
               <span>Administração</span>
-              <small>A validar</small>
+              <small>Administrador</small>
             </div>
           )}
           <nav className="app-nav">
@@ -105,7 +114,7 @@ export default function AppShell({ children, mode = "user" }: AppShellProps) {
             </div>
           )}
         </aside>
-        <main className="app-content">{children}</main>
+        <main id="app-main-content" className="app-content" tabIndex={-1}>{children}</main>
       </div>
     </div>
   );

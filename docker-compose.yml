@@ -14,25 +14,27 @@ services:
       POSTGRES_USER: websec
       POSTGRES_PASSWORD: websec
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U websec -d websec"]
+      test: [CMD-SHELL, "pg_isready -U websec -d websec && psql -U websec -d websec -tAc 'SELECT 1' | grep -qx 1"]
       interval: 5s
       timeout: 5s
       retries: 12
+    networks: [app_internal]
 
   redis:
     image: redis:7-alpine
     mem_limit: ${REDIS_MEMORY_LIMIT:-128m}
     logging: *default-logging
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
+    networks: [app_internal]
 
   zap:
     image: zaproxy/zap-stable
-    mem_limit: ${ZAP_MEMORY_LIMIT:-1536m}
+    mem_limit: ${ZAP_MEMORY_LIMIT:-2g}
     cpus: ${ZAP_CPU_LIMIT:-2.0}
     logging: *default-logging
     command:
@@ -49,10 +51,24 @@ services:
       - api.addrs.addr.name=.*
       - -config
       - api.addrs.addr.regex=true
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - -config
+      - network.connection.socksProxy.enabled=true
+      - -config
+      - network.connection.socksProxy.host=scan-egress
+      - -config
+      - network.connection.socksProxy.port=1080
+      - -config
+      - network.connection.socksProxy.version=5
+      - -config
+      - network.connection.socksProxy.dns=true
+    networks:
+      - zap_api
+      - zap_egress_client
+    depends_on:
+      scan-egress:
+        condition: service_healthy
     ports:
-      - "8090:8090"
+      - "127.0.0.1:8090:8090"
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:8090/JSON/core/view/version/"]
       interval: 30s
@@ -60,10 +76,80 @@ services:
       retries: 60
       start_period: 120s
 
+  scan-egress:
+    image: websec-worker:local
+    build: ./worker
+    command: [python, egress_proxy.py]
+    mem_limit: ${SCAN_EGRESS_MEMORY_LIMIT:-128m}
+    cpus: ${SCAN_EGRESS_CPU_LIMIT:-0.25}
+    logging: *default-logging
+    environment:
+      SCAN_EGRESS_ALLOW_DEV_FIXTURE: ${SCAN_EGRESS_ALLOW_DEV_FIXTURE:-true}
+      SCAN_EGRESS_MAX_CONNECTIONS: ${SCAN_EGRESS_MAX_CONNECTIONS:-64}
+      SCAN_EGRESS_SOCKS_ENABLED: "true"
+    networks:
+      - zap_egress_client
+      - scan_targets
+      - scan_egress
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: [CMD, python, -c, "import socket; sockets=[socket.create_connection(('127.0.0.1',port),2) for port in (3128,1080)]; [item.close() for item in sockets]"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  backend-egress:
+    image: websec-worker:local
+    build: ./worker
+    command: [python, egress_proxy.py]
+    mem_limit: ${SCAN_EGRESS_MEMORY_LIMIT:-128m}
+    cpus: ${SCAN_EGRESS_CPU_LIMIT:-0.25}
+    logging: *default-logging
+    environment:
+      SCAN_EGRESS_ALLOW_DEV_FIXTURE: ${SCAN_EGRESS_ALLOW_DEV_FIXTURE:-true}
+      SCAN_EGRESS_MAX_CONNECTIONS: ${SCAN_EGRESS_MAX_CONNECTIONS:-64}
+    networks:
+      - backend_egress_client
+      - backend_egress
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.create_connection(('127.0.0.1',3128),2); s.close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  backend-dns:
+    image: websec-worker:local
+    build: ./worker
+    command: [python, dns_txt_proxy.py]
+    mem_limit: ${DNS_PROXY_MEMORY_LIMIT:-64m}
+    cpus: ${DNS_PROXY_CPU_LIMIT:-0.1}
+    logging: *default-logging
+    environment:
+      DNS_TXT_LISTEN_HOST: 0.0.0.0
+      DNS_TXT_LISTEN_PORT: 5353
+      DNS_TXT_MAX_CONNECTIONS: ${DNS_TXT_MAX_CONNECTIONS:-32}
+      DNS_TXT_EGRESS_PROXY_HOST: backend-egress
+      DNS_TXT_EGRESS_PROXY_PORT: 3128
+    networks:
+      - backend_egress_client
+    depends_on:
+      backend-egress:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import dns.message,dns.query; r=dns.query.udp(dns.message.make_query('example.com','TXT'),'127.0.0.1',port=5353,timeout=8); assert r.rcode() == 0"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
   juice-shop:
     image: bkimminich/juice-shop
     ports:
       - "127.0.0.1:3001:3000"
+    networks: [scan_targets]
 
   migrate:
     build: ./worker
@@ -80,6 +166,7 @@ services:
       DB_PASSWORD: websec
       SCHEMA_ADOPT_LEGACY: ${SCHEMA_ADOPT_LEGACY:-false}
     command: [python, schema_migrations.py]
+    networks: [app_internal]
 
   backend:
     build: ./backend
@@ -90,6 +177,8 @@ services:
       postgres: {condition: service_healthy}
       redis: {condition: service_started}
       migrate: {condition: service_completed_successfully}
+      backend-egress: {condition: service_healthy}
+      backend-dns: {condition: service_healthy}
     environment:
       WEBSEC_REPORTS_EMAIL_ENABLED: ${REPORT_EMAIL_ENABLED:-false}
       JAVA_TOOL_OPTIONS: ${BACKEND_JAVA_TOOL_OPTIONS:--XX:InitialRAMPercentage=10.0 -XX:MaxRAMPercentage=65.0}
@@ -100,20 +189,33 @@ services:
       DB_PASSWORD: websec
       REDIS_HOST: redis
       REDIS_PORT: 6379
-      JWT_SECRET: troque-este-segredo-em-producao-troque-este-segredo
-      WEBSEC_REFRESH_COOKIE_SECURE: ${WEBSEC_REFRESH_COOKIE_SECURE:-true}
-      WEBSEC_CORS_ORIGINS: ${WEBSEC_CORS_ORIGINS:-http://localhost:5173}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env to a random value of at least 32 characters}
+      WEBSEC_REFRESH_COOKIE_SECURE: ${WEBSEC_REFRESH_COOKIE_SECURE:-false}
+      WEBSEC_CORS_ORIGINS: ${WEBSEC_CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-default}
       WEBSEC_DEV_BYPASS_ENABLED: ${WEBSEC_DEV_BYPASS_ENABLED:-false}
+      WEBSEC_EGRESS_PROXY_HOST: backend-egress
+      WEBSEC_EGRESS_PROXY_PORT: 3128
+      WEBSEC_DNS_RESOLVER_HOST: backend-dns
+      WEBSEC_DNS_RESOLVER_PORT: 5353
+      WEBSEC_AI_ENABLED: ${WEBSEC_AI_ENABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      WEBSEC_AI_MODEL: ${WEBSEC_AI_MODEL:-qwen/qwen3.8-27b}
+      WEBSEC_AI_TIMEOUT_MS: ${WEBSEC_AI_TIMEOUT_MS:-45000}
+      WEBSEC_AI_MAX_FINDINGS: ${WEBSEC_AI_MAX_FINDINGS:-10}
+      WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_OWNER: ${WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_OWNER:-5}
+      WEBSEC_SCAN_MAX_ACTIVE_PER_OWNER: ${WEBSEC_SCAN_MAX_ACTIVE_PER_OWNER:-2}
+      WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_ACTOR: ${WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_ACTOR:-20}
+      WEBSEC_SCAN_MAX_ACTIVE_PER_ACTOR: ${WEBSEC_SCAN_MAX_ACTIVE_PER_ACTOR:-5}
       SMTP_HOST: mailhog
       SMTP_PORT: 1025
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    ports:
-      - "8080:8080"
     volumes: [reports_data:/data/reports:ro]
+    networks:
+      - app_internal
+      - backend_egress_client
 
   worker:
+    image: websec-worker:local
     build: ./worker
     mem_limit: ${WORKER_MEMORY_LIMIT:-256m}
     cpus: ${WORKER_CPU_LIMIT:-0.5}
@@ -150,29 +252,36 @@ services:
       WORKER_MAX_ATTEMPTS: ${WORKER_MAX_ATTEMPTS:-3}
       ZAP_SCAN_TIMEOUT_SECONDS: ${ZAP_SCAN_TIMEOUT_SECONDS:-900}
       ZAP_API_REQUEST_TIMEOUT_SECONDS: ${ZAP_API_REQUEST_TIMEOUT_SECONDS:-30}
+      ZAP_ACTIVE_SCAN_THREADS_PER_HOST: ${ZAP_ACTIVE_SCAN_THREADS_PER_HOST:-1}
     volumes:
       - reports_data:/data/reports
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    networks:
+      - app_internal
+      - zap_api
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: /api
     mem_limit: ${FRONTEND_MEMORY_LIMIT:-128m}
     logging: *default-logging
     environment:
-      VITE_API_URL: http://localhost:8080/api
+      VITE_API_URL: /api
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     depends_on:
       - backend
+    networks: [default, app_internal]
 
   mailhog:
     image: mailhog/mailhog
     mem_limit: ${MAILHOG_MEMORY_LIMIT:-64m}
     logging: *default-logging
     ports:
-      - "8025:8025" # UI web para inspecionar e-mails enviados em Dev
-      - "1025:1025"
+      - "127.0.0.1:8025:8025" # UI web para inspecionar e-mails enviados em Dev
+      - "127.0.0.1:1025:1025"
+    networks: [app_internal]
 
   prometheus:
     image: prom/prometheus
@@ -186,7 +295,8 @@ services:
     volumes:
       - ./infra/prometheus.yml:/etc/prometheus/prometheus.yml
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
+    networks: [default, app_internal]
 
   grafana:
     image: grafana/grafana
@@ -194,10 +304,24 @@ services:
     mem_limit: ${GRAFANA_MEMORY_LIMIT:-512m}
     logging: *default-logging
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
 
 volumes:
   postgres_data:
   reports_data:
+
+networks:
+  app_internal:
+    internal: true
+  zap_api:
+    internal: true
+  zap_egress_client:
+    internal: true
+  backend_egress_client:
+    internal: true
+  scan_targets:
+    internal: true
+  scan_egress: {}
+  backend_egress: {}

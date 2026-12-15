@@ -38,6 +38,9 @@ def validate_history(manifest, history):
 # write with a current value fails, so these are part of schema compatibility.
 EXPECTED_CHECKS = {
     ('users', 'role'): {'CLIENTE', 'GERENTE', 'ADMINISTRADOR'},
+    ('admin_audit_events', 'action'): {'ROLE_CHANGED', 'MANAGER_ASSIGNED'},
+    ('admin_audit_events', 'previous_role'): {'CLIENTE', 'GERENTE', 'ADMINISTRADOR'},
+    ('admin_audit_events', 'new_role'): {'CLIENTE', 'GERENTE', 'ADMINISTRADOR'},
     ('findings', 'severity'): {'LOW', 'MEDIUM', 'HIGH', 'CRITICAL', 'INFORMATIONAL'},
     ('scans', 'status'): {'PENDING_VERIFICATION', 'QUEUED', 'RUNNING', 'COMPLETED', 'FAILED', 'CANCELLED'},
     ('reports', 'status'): {'PENDING', 'GENERATING', 'READY', 'FAILED'},
@@ -141,6 +144,7 @@ def validate_schema(cur):
         'lease_until':'timestamp with time zone','heartbeat_at':'timestamp with time zone',
         'next_attempt_at':'timestamp with time zone','failure_code':'character varying'})
     required['scans'].update({'target_url':'character varying','submitted_url':'character varying'})
+    required['scans'].update({'created_by_user_id':'bigint'})
     not_null['scans'].update({'attempt_count','target_url'})
     required['verification_challenges']={'id':'uuid','user_id':'bigint','token':'character varying',
         'domain_id':'bigint','created_at':'timestamp with time zone'}
@@ -157,10 +161,15 @@ def validate_schema(cur):
     required['refresh_tokens']={'id':'uuid','family_id':'uuid','token_hash':'character varying',
         'created_at':'timestamp with time zone','consumed_at':'timestamp with time zone'}
     not_null['refresh_tokens']={'id','family_id','token_hash','created_at'}
+    required['admin_audit_events']={'id':'bigint','actor_user_id':'bigint','target_user_id':'bigint',
+        'action':'character varying','previous_role':'character varying','new_role':'character varying',
+        'previous_manager_id':'bigint','new_manager_id':'bigint','created_at':'timestamp with time zone'}
+    not_null['admin_audit_events']={'id','actor_user_id','target_user_id','action','created_at'}
     varchar_lengths={('scans','name'):120,('scans','failure_code'):64,
         ('scans','target_url'):2048,('scans','submitted_url'):2048,
         ('report_email_deliveries','status'):16,('report_email_deliveries','failure_code'):64,
-        ('refresh_tokens','token_hash'):64}
+        ('refresh_tokens','token_hash'):64,('admin_audit_events','action'):32,
+        ('admin_audit_events','previous_role'):24,('admin_audit_events','new_role'):24}
     for table, columns in required.items():
         cur.execute('SELECT column_name,data_type,is_nullable,character_maximum_length,is_identity,column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=%s', (table,))
         actual = {row[0]: row[1:] for row in cur.fetchall()}
@@ -195,7 +204,10 @@ def validate_schema(cur):
         ('users', 'manager_id', 'users'), ('domains', 'user_id', 'users'),
         ('scans', 'domain_id', 'domains'), ('findings', 'scan_id', 'scans'), ('reports', 'scan_id', 'scans'),
         ('verification_challenges','user_id','users'),('verification_challenges','domain_id','domains'),
-        ('report_email_deliveries','report_id','reports')]}
+        ('report_email_deliveries','report_id','reports'),
+        ('scans','created_by_user_id','users'),
+        ('admin_audit_events','actor_user_id','users'),('admin_audit_events','target_user_id','users'),
+        ('admin_audit_events','previous_manager_id','users'),('admin_audit_events','new_manager_id','users')]}
     needed |= {(table,'f',(column,),target,('id',)) for table in ('finding_cvss_assessments','finding_cvss_history')
         for column,target in [('finding_id','findings'),('assessed_by','users')]}
     needed |= {('finding_cvss_assessments','u',('finding_id',),None,()),('finding_cvss_history','u',('finding_id','revision'),None,())}

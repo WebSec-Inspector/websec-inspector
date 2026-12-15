@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <main className="auth-page">
+      <a className="skip-link" href="#auth-content">Pular para o formulário</a>
       <header className="auth-header">
         <Link to="/login" className="brand" aria-label="WebSec Inspector — início">
           <img className="brand-mark" src={`${import.meta.env.BASE_URL}websec-logo-v20261210.svg`} alt="" />
@@ -20,7 +21,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
             <p>Monitore riscos, acompanhe varreduras e proteja o que move o seu negócio.</p>
           </div>
         </section>
-        <section className="auth-panel">{children}</section>
+        <section id="auth-content" className="auth-panel" tabIndex={-1}>{children}</section>
       </div>
     </main>
   );

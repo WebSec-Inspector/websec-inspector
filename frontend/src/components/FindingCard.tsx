@@ -23,7 +23,7 @@ export default function FindingCard({ finding, onAssessmentSaved }: {
   const panelId = useId();
   const title = finding.title?.trim() || finding.description?.trim() || `Achado #${finding.id}`;
   const category = finding.owaspCategory?.trim();
-  const owasp = category && !/^(?:CWE-|WASC-|N\/A$)/i.test(category) ? category : undefined;
+  const owasp = category && /^OWASP Top 10 (?:2021|2025) A(?:0[1-9]|10): /.test(category) ? category : undefined;
   const affectedUrl = finding.affectedUrl?.trim();
   const timestamp = finding.executionTimestamp?.trim();
   const executedAt = timestamp ? new Date(timestamp) : undefined;

@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { startFixture } from './fixture-server.mjs';
 
 assert.equal(process.env.QA_ALLOW_ACTIVE_LOCAL_SCAN, '1', 'Use QA_ALLOW_ACTIVE_LOCAL_SCAN=1 para testar exclusivamente o fixture local');
-const api = process.env.QA_API_URL || 'http://localhost:8080/api';
+const api = process.env.QA_API_URL || 'http://127.0.0.1:5173/api';
 const evidence = { at: new Date().toISOString(), target: 'host.docker.internal', stages: [], limits: [], flow: 'local' };
 let fixture;
 
@@ -52,7 +52,7 @@ try {
     url: fixture.targetUrl,
     verificationChallengeId: challenge.data.id,
   }, token);
-  assert.equal(created.status, 200);
+  assert.equal(created.status, 200, `Falha ao submeter o scan: ${JSON.stringify(created.data)}`);
   assert.equal(created.data.status, 'PENDING_VERIFICATION');
   evidence.scanId = created.data.id;
   evidence.stages.push({ stage: 'submit', status: 'PASS', scanId: created.data.id, scanStatus: created.data.status });
@@ -94,7 +94,8 @@ try {
   assert.ok([403, 404].includes(forbiddenCancel.status));
   evidence.stages.push({ stage: 'authorization-negative', status: 'PASS', readStatus: forbiddenRead.status, cancelStatus: forbiddenCancel.status });
 
-  const deadline = Date.now() + Number(process.env.QA_SCAN_TIMEOUT_MS || 240000);
+  // Keep the end-to-end deadline above the worker's default 15-minute ZAP budget.
+  const deadline = Date.now() + Number(process.env.QA_SCAN_TIMEOUT_MS || 960000);
   let current;
   let previous;
   while (Date.now() < deadline) {

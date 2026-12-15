@@ -130,7 +130,7 @@ class VerificationChallengePostgresTest {
         JsonNode challenge=request("/api/verification-challenges",session,Map.of(),200);
         Map<String,Object> initial=Map.of("url","http://localhost","verificationChallengeId",challenge.get("id").asText());
         JsonNode first=request("/api/scans",session,initial,200);
-        assertEquals(first.get("verificationToken"),request("/api/scans",session,initial,200).get("verificationToken"));
+        assertEquals(challenge.get("token"),first.get("verificationToken"));
         request("/api/scans",session,Map.of("url","http://127.0.0.1","verificationChallengeId",challenge.get("id").asText()),409);
         assertEquals(1,count("domains",u));
     }

@@ -7,7 +7,7 @@ import ScanFindings from '../../src/components/ScanFindings';
 
 let http: MockAdapter;
 const finding: Finding = {
-  id: 1, title: 'Cabeçalho', owaspCategory: 'A05', description: 'Cabeçalho ausente',
+  id: 1, title: 'Cabeçalho', owaspCategory: 'OWASP Top 10 2021 A05: Security Misconfiguration', description: 'Cabeçalho ausente',
   cvssScore: 5.5, severity: 'MEDIUM', recommendation: 'Configurar',
   confidence: 'High', affectedUrl: 'https://example.invalid', affectedParameter: 'q',
   evidence: '<strong>exemplo</strong>\nsegunda linha', cweId: '16', wascId: null,
@@ -28,7 +28,7 @@ test('mostra só o resumo inicial e alterna o painel associado', async () => {
   render(<ScanFindings findings={[finding]} />);
   const button = screen.getByRole('button', { name: 'Detalhes de Cabeçalho' });
   const panel = panelFor(button);
-  expect(screen.getByText('Categoria OWASP: A05')).toBeVisible();
+  expect(screen.getByText('Categoria OWASP: OWASP Top 10 2021 A05: Security Misconfiguration')).toBeVisible();
   expect(screen.getByText('Score aproximado ZAP: 5.5')).toBeVisible();
   expect(screen.getByText('URL afetada: https://example.invalid')).toBeVisible();
   expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -100,6 +100,11 @@ test('omite campos ausentes ou em branco e mostra os escores zero', async () => 
   const button = screen.getByRole('button', { name: 'Detalhes de Cabeçalho' });
   fireEvent.click(button);
   expect(panelFor(button).querySelector('dt')).toBeNull();
+});
+
+test('não apresenta CWE ou rótulo não versionado como se fosse categoria OWASP', () => {
+  render(<ScanFindings findings={[{ ...finding, owaspCategory: 'A05', cweId: '79' }]} />);
+  expect(screen.queryByText(/Categoria OWASP:/)).not.toBeInTheDocument();
 });
 
 test.each([

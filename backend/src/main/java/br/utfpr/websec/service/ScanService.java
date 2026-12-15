@@ -4,6 +4,8 @@ import br.utfpr.websec.dto.*;
 import br.utfpr.websec.exception.DomainNotVerifiedException;
 import br.utfpr.websec.exception.ResourceNotFoundException;
 import br.utfpr.websec.exception.ScanStateChangedException;
+import br.utfpr.websec.exception.ScanLimitExceededException;
+import br.utfpr.websec.config.ScanSubmissionLimits;
 import br.utfpr.websec.model.*;
 import br.utfpr.websec.repository.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -15,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -33,6 +36,7 @@ public class ScanService {
     private final AccessControlService accessControlService;
     private final DevelopmentBypassService developmentBypassService;
     private final VerificationChallengeService verificationChallengeService;
+    private final ScanSubmissionLimits submissionLimits;
 
     public ScanService(UserRepository userRepository,
                        DomainRepository domainRepository,
@@ -42,7 +46,8 @@ public class ScanService {
                        DomainVerificationService domainVerificationService,
                        AccessControlService accessControlService,
                        DevelopmentBypassService developmentBypassService,
-                       VerificationChallengeService verificationChallengeService) {
+                       VerificationChallengeService verificationChallengeService,
+                       ScanSubmissionLimits submissionLimits) {
         this.userRepository = userRepository;
         this.domainRepository = domainRepository;
         this.scanRepository = scanRepository;
@@ -52,6 +57,7 @@ public class ScanService {
         this.accessControlService = accessControlService;
         this.developmentBypassService = developmentBypassService;
         this.verificationChallengeService = verificationChallengeService;
+        this.submissionLimits = submissionLimits;
     }
 
     /** Cria um scan para o próprio usuário ou para um cliente dentro do escopo do gerente/admin. */
@@ -69,12 +75,24 @@ public class ScanService {
             verificationChallengeService.assertSelectable(request.verificationChallengeId(),actor,owner);
         ScanTarget target = ScanTarget.fromInput(request.url());
         final String hostname = target.hostname();
-        DomainHostname.ensureExists(hostname);
+        List<Long> lockOrder = java.util.stream.Stream.of(actor.getId(), owner.getId())
+                .distinct().sorted().toList();
+        java.util.Map<Long, User> lockedUsers = new java.util.HashMap<>();
+        for (Long userId : lockOrder) {
+            User locked = userRepository.findByIdForDomainCreation(userId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
+            lockedUsers.put(locked.getId(), locked);
+        }
+        actor = lockedUsers.get(actor.getId());
+        owner = lockedUsers.get(owner.getId());
+        accessControlService.requireResourceScope(actor, owner);
+        enforceSubmissionLimits(actor, owner);
 
-        Domain domain = findOrCreateDomain(hostname, owner,request.verificationChallengeId());
+        Domain domain = findOrCreateDomain(hostname, owner, request.verificationChallengeId());
 
         Scan scan = new Scan();
         scan.setDomain(domain);
+        scan.setCreatedBy(actor);
         scan.setTargetUrl(target.targetUrl());
         scan.setSubmittedUrl(request.url());
         scan.setName(request.name() == null || request.name().isBlank() ? null : request.name().trim());
@@ -84,10 +102,47 @@ public class ScanService {
         return toResponse(scan, List.of());
     }
 
+    private void enforceSubmissionLimits(User actor, User owner) {
+        Instant since = Instant.now().minus(Duration.ofHours(1));
+        long submittedInWindow = scanRepository.countSubmissionsSince(owner.getId(), since);
+        if (submittedInWindow >= submissionLimits.maxSubmissionsPerHourPerOwner()) {
+            throw new ScanLimitExceededException("SCAN_OWNER_SUBMISSION_LIMIT",
+                    "Limite de " + submissionLimits.maxSubmissionsPerHourPerOwner() +
+                            " varreduras por hora atingido para esta conta.",
+                    submissionLimits.maxSubmissionsPerHourPerOwner());
+        }
+
+        long active = scanRepository.countActiveForOwner(owner.getId(), List.of(
+                Scan.Status.PENDING_VERIFICATION, Scan.Status.QUEUED, Scan.Status.RUNNING));
+        if (active >= submissionLimits.maxActivePerOwner()) {
+            throw new ScanLimitExceededException("SCAN_ACTIVE_LIMIT",
+                    "Esta conta já possui " + submissionLimits.maxActivePerOwner() +
+                            " varreduras pendentes ou em execução.",
+                    submissionLimits.maxActivePerOwner());
+        }
+
+        if (!actor.getId().equals(owner.getId())) {
+            long actorSubmissions = scanRepository.countSubmissionsCreatedBySince(actor.getId(), since);
+            if (actorSubmissions >= submissionLimits.maxSubmissionsPerHourPerActor()) {
+                throw new ScanLimitExceededException("SCAN_ACTOR_SUBMISSION_LIMIT",
+                        "Limite de " + submissionLimits.maxSubmissionsPerHourPerActor() +
+                                " solicitações gerenciadas por hora atingido.",
+                        submissionLimits.maxSubmissionsPerHourPerActor());
+            }
+
+            long actorActive = scanRepository.countActiveCreatedBy(actor.getId(), List.of(
+                    Scan.Status.PENDING_VERIFICATION, Scan.Status.QUEUED, Scan.Status.RUNNING));
+            if (actorActive >= submissionLimits.maxActivePerActor()) {
+                throw new ScanLimitExceededException("SCAN_ACTOR_ACTIVE_LIMIT",
+                        "Este responsável já possui " + submissionLimits.maxActivePerActor() +
+                                " solicitações pendentes ou em execução.",
+                        submissionLimits.maxActivePerActor());
+            }
+        }
+    }
+
     /** Serialize creation for an owner even when the domain row does not exist yet. */
-    private Domain findOrCreateDomain(String hostname, User user,UUID challengeId) {
-        User owner = userRepository.findByIdForDomainCreation(user.getId())
-                .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado"));
+    private Domain findOrCreateDomain(String hostname, User owner,UUID challengeId) {
         VerificationChallenge challenge=challengeId==null?null:verificationChallengeService.owned(challengeId,owner.getId());
         List<Domain> existing = domainRepository.findCanonicalDomains(hostname,owner.getId());
         if (existing.size() > 1) {

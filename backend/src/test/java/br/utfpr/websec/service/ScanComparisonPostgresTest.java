@@ -88,6 +88,11 @@ class ScanComparisonPostgresTest {
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         return json.readTree(body);
     }
+    private static String pythonCommand(){
+        String configured=System.getenv("PYTHON");
+        if(configured!=null&&!configured.isBlank())return configured;
+        return System.getProperty("os.name","").toLowerCase(java.util.Locale.ROOT).contains("win")?"python":"python3";
+    }
     @Test void groups_by_rule_url_method_parameter_and_reports_changes_without_title_matching()throws Exception{
         User u=owner(User.Role.CLIENTE,null);long[] p=pair(u);
         finding(p[0],"10020-1","https://EXAMPLE.invalid:443/a#old","GET","MEDIUM","Old name");
@@ -150,7 +155,7 @@ class ScanComparisonPostgresTest {
                 complete(c,Claim(sid,token,1),parse_zap_alerts(alerts))
             c.close()
             """.formatted(p[0],p[1]);
-        Process process=new ProcessBuilder("python","-c",script).directory(java.nio.file.Path.of("..").toFile()).redirectErrorStream(true).start();
+        Process process=new ProcessBuilder(pythonCommand(),"-c",script).directory(java.nio.file.Path.of("..").toFile()).redirectErrorStream(true).start();
         assertTrue(process.waitFor(20,TimeUnit.SECONDS));
         assertEquals(0,process.exitValue(),new String(process.getInputStream().readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
         var result=compare(p,u);
