@@ -160,9 +160,9 @@ try {
     let parsedReport;
     const emailDeadline = Date.now() + 30000;
     while (Date.now() < emailDeadline) {
-      const mail = await fetch('http://localhost:8025/api/v2/messages?limit=100', { signal: AbortSignal.timeout(5000) }).then(response => response.json());
+      const mail = await fetch('http://127.0.0.1:8025/api/v2/messages?limit=100', { signal: AbortSignal.timeout(5000) }).then(response => response.json());
       for (const candidate of mail.items || []) {
-        const raw = await fetch(`http://localhost:8025/api/v1/messages/${encodeURIComponent(candidate.ID)}/download`, { signal: AbortSignal.timeout(5000) }).then(response => response.text());
+        const raw = await fetch(`http://127.0.0.1:8025/api/v1/messages/${encodeURIComponent(candidate.ID)}/download`, { signal: AbortSignal.timeout(5000) }).then(response => response.text());
         const parsed = await simpleParser(raw);
         if (parsed.subject?.includes(`#${evidence.scanId}`)) { reportMessage = candidate; parsedReport = parsed; break; }
       }
