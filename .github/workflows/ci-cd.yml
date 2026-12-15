@@ -29,6 +29,7 @@ jobs:
           --health-cmd "pg_isready -U websec_test -d websec_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
+      JWT_SECRET: validation-only-not-a-production-secret
       TEST_POSTGRES_DSN: postgresql://websec_test:test-only@localhost:5432/websec_test
       TEST_POSTGRES_JDBC: jdbc:postgresql://localhost:5432/websec_test
       # Several cached Spring contexts share the disposable PostgreSQL instance.
