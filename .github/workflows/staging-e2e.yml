@@ -24,6 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
+      COMPOSE_FILE: docker-compose.yml
       JWT_SECRET: staging-e2e-only-not-for-production
       PLAYWRIGHT_BROWSERS_PATH: /tmp/playwright-browsers
       REPORT_EMAIL_ENABLED: "true"
