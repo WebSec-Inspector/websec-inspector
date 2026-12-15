@@ -1,6 +1,6 @@
 # WebSec Inspector — Equipe
 
-**Atualizado em:** 09/09/2026
+**Atualizado em:** 15/12/2026
 
 A equipe é organizada por responsabilidades, mantendo colaboração entre frentes conforme a necessidade do projeto.
 
@@ -40,6 +40,8 @@ Responsável por telas, autenticação, submissão, verificação, resultados, h
 ### Segurança / Dados / IA
 
 Responsável por definição dos checks, interpretação dos achados, classificação, OWASP, CVSS e qualidade das evidências.
+
+O produto inclui uma análise assistida opcional dos achados concluídos, em português, usando a API Groq e o modelo `qwen/qwen3.8-27b`. Ela recebe apenas metadados sanitizados dos achados, é armazenada uma vez por varredura e não altera severidade ZAP, CVSS ou resultado técnico. A chave fica no ambiente do backend e o recurso permanece desativado até habilitação explícita. A avaliação CVSS-B 4.0 continua humana.
 
 ### QA
 

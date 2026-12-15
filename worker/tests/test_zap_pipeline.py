@@ -76,6 +76,31 @@ class ZapParserTests(unittest.TestCase):
         self.assertIsNone(finding["technical_reference"])
         self.assertIsNone(finding["confidence"])
 
+    def test_owasp_mapping_uses_explicit_versioned_zap_tags(self):
+        finding = parse_zap_alerts([{
+            "alert": "Injection indicator", "risk": "High", "cweid": "79",
+            "tags": {
+                "OWASP_2021_A03": "https://top10.owasp.org/2021/A03_2021-Injection/",
+                "OWASP_2025_A05": "https://top10.owasp.org/2025/A05_2025-Injection/",
+            },
+        }])[0]
+        self.assertEqual("OWASP Top 10 2025 A05: Injection", finding["owasp_category"])
+        self.assertEqual("79", finding["cwe_id"])
+
+    def test_ambiguous_owasp_tags_are_not_stored_as_a_category(self):
+        finding = parse_zap_alerts([{
+            "alert": "Multiple signals", "risk": "Low", "cweid": "79",
+            "tags": {"OWASP_2021_A01": "ignored", "OWASP_2021_A03": "ignored"},
+        }])[0]
+        self.assertEqual("CWE-79", finding["owasp_category"])
+
+    def test_untrusted_or_unknown_tags_do_not_become_owasp_categories(self):
+        finding = parse_zap_alerts([{
+            "alert": "No taxonomy", "risk": "Low", "cweid": "79",
+            "tags": {"OWASP_2021_A11": "fake", "OWASP_2025_A11": "fake"},
+        }])[0]
+        self.assertEqual("CWE-79", finding["owasp_category"])
+
     def test_invalid_response_and_required_fields_are_rejected(self):
         for response in (None, {}, [{"risk": "High"}], [{"alert": "Issue"}]):
             with self.subTest(response=response), self.assertRaises(ZapParsingError):

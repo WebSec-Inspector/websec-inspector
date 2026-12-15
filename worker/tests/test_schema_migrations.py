@@ -10,7 +10,7 @@ class MigrationManifestTests(unittest.TestCase):
     def test_manifest_is_ordered_and_rejects_edited_history(self):
         from worker.schema_migrations import migration_manifest, validate_history
         manifest = migration_manifest()
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], [item.version for item in manifest])
+        self.assertEqual(list(range(1, 18)), [item.version for item in manifest])
         validate_history(manifest, [(m.version, m.checksum) for m in manifest])
         with self.assertRaisesRegex(RuntimeError, "checksum"):
             validate_history(manifest, [(1, "edited")])
@@ -69,6 +69,8 @@ class SchemaMigrationTests(unittest.TestCase):
         self.migrate()
         with self.conn.cursor() as cur:
             cur.execute("DROP TABLE report_email_deliveries")
+            cur.execute("DROP TABLE scan_ai_analyses")
+            cur.execute("DROP TABLE admin_audit_events")
             cur.execute("DROP TABLE refresh_tokens, refresh_families")
             cur.execute("DROP TABLE finding_cvss_history, finding_cvss_assessments")
             cur.execute("DROP TABLE verification_challenges")
@@ -76,6 +78,7 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute("ALTER TABLE domains DROP COLUMN IF EXISTS is_active")
             # Bancos legados não possuem as colunas de URL criadas pela migration 011.
             cur.execute("ALTER TABLE scans DROP COLUMN target_url, DROP COLUMN submitted_url")
+            cur.execute("ALTER TABLE scans DROP COLUMN created_by_user_id")
             cur.execute("ALTER TABLE users DROP CONSTRAINT users_role_check")
             cur.execute("INSERT INTO users(email,password_hash,name,role,created_at) VALUES ('legacy@example.invalid','same-hash','Legacy',%s,now())", (role,))
             cur.execute("ALTER TABLE findings DROP CONSTRAINT findings_severity_check")
@@ -107,7 +110,7 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute("INSERT INTO reports(scan_id,pdf_url,sent_at) VALUES (1,'/data/reports/scan-1.pdf',now()) RETURNING id,scan_id,pdf_url,sent_at")
             original=cur.fetchone()
         self.conn.commit()
-        self.assertEqual([8,9,10,11,12,13,14],self.migrate())
+        self.assertEqual(list(range(8, 18)),self.migrate())
         with self.conn.cursor() as cur:
             cur.execute('SELECT id,scan_id,pdf_url,sent_at FROM reports')
             self.assertEqual(original,cur.fetchone())
@@ -115,6 +118,8 @@ class SchemaMigrationTests(unittest.TestCase):
             self.assertEqual(('PENDING',0),cur.fetchone())
             cur.execute('SELECT is_active,verification_token FROM domains')
             self.assertEqual((False,'published-token'),cur.fetchone())
+            cur.execute('SELECT created_by_user_id FROM scans')
+            self.assertEqual((1,),cur.fetchone())
             cur.execute('SELECT password_hash FROM users')
             self.assertEqual(('same-hash',),cur.fetchone())
 
@@ -142,7 +147,7 @@ class SchemaMigrationTests(unittest.TestCase):
             cur.execute('SELECT * FROM reports')
             original=cur.fetchall()
         self.conn.commit()
-        self.assertEqual([11,12,13,14],self.migrate())
+        self.assertEqual(list(range(11, 18)),self.migrate())
         with self.conn.cursor() as cur:
             cur.execute('SELECT * FROM reports')
             self.assertEqual(original,cur.fetchall())
@@ -161,11 +166,14 @@ class SchemaMigrationTests(unittest.TestCase):
         self.conn.commit()
 
     def test_empty_database_bootstraps_and_repeat_is_noop(self):
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], self.migrate())
+        self.assertEqual(list(range(1, 18)), self.migrate())
         self.assertEqual([], self.migrate())
         with self.conn.cursor() as cur:
             cur.execute("SELECT count(*) FROM websec_schema_history")
-            self.assertEqual(14, cur.fetchone()[0])
+            self.assertEqual(17, cur.fetchone()[0])
+            cur.execute("SELECT column_name,is_nullable FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='admin_audit_events'")
+            self.assertEqual({('actor_user_id','NO'),('target_user_id','NO'),('action','NO'),('created_at','NO')},
+                             {(row[0],row[1]) for row in cur.fetchall() if row[0] in {'actor_user_id','target_user_id','action','created_at'}})
             cur.execute("INSERT INTO users(email,password_hash,name,role,created_at) VALUES ('new@example.invalid','hash','New','CLIENTE',now())")
             cur.execute("INSERT INTO domains(user_id,hostname,verification_token) VALUES (1,'new.example.invalid','new-token') RETURNING is_active")
             self.assertTrue(cur.fetchone()[0])
@@ -174,7 +182,7 @@ class SchemaMigrationTests(unittest.TestCase):
         self.legacy()
         with self.assertRaisesRegex(RuntimeError, "adopt"):
             self.migrate()
-        self.assertEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], self.migrate(adopt_legacy=True))
+        self.assertEqual(list(range(1, 18)), self.migrate(adopt_legacy=True))
         with self.conn.cursor() as cur:
             cur.execute("SELECT password_hash,role FROM users")
             self.assertEqual([('same-hash', 'CLIENTE')], cur.fetchall())
@@ -316,7 +324,7 @@ class SchemaMigrationTests(unittest.TestCase):
         def snapshot():
             with self.conn.cursor() as cur:
                 rows = {}
-                for table in ('users', 'domains', 'scans', 'findings', 'reports', 'websec_schema_history'):
+                for table in ('users', 'domains', 'scans', 'findings', 'reports', 'admin_audit_events', 'websec_schema_history'):
                     cur.execute(f'SELECT * FROM {table} ORDER BY 1')
                     rows[table] = cur.fetchall()
                 cur.execute('''SELECT t.relname,c.conname,pg_get_constraintdef(c.oid),c.convalidated FROM pg_constraint c

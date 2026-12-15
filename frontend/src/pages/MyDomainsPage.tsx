@@ -88,7 +88,7 @@ export default function MyDomainsPage() {
   }
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-5 py-8 sm:px-8">
+    <div className="mx-auto w-full max-w-5xl px-5 py-8 sm:px-8">
       <header className="mb-8 flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="mb-1 text-xs uppercase tracking-[0.18em] text-sky-400">WebSec Inspector</p>
@@ -201,6 +201,6 @@ export default function MyDomainsPage() {
           ))}
         </ul>
       </section>
-    </main>
+    </div>
   );
 }

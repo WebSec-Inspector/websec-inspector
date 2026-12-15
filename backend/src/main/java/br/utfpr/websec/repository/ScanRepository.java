@@ -8,6 +8,7 @@ import br.utfpr.websec.dto.ScanState;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.repository.query.Param;
+import java.time.Instant;
 
 public interface ScanRepository extends JpaRepository<Scan, Long> {
     @Modifying
@@ -24,4 +25,18 @@ public interface ScanRepository extends JpaRepository<Scan, Long> {
     List<Scan> findByDomainIdAndDeletedAtIsNullOrderByCreatedAtDesc(Long domainId);
 
     boolean existsByDomainIdAndDeletedAtIsNullAndStatusIn(Long domainId, List<Scan.Status> statuses);
+
+    @Query("select count(s) from Scan s where s.domain.user.id = :ownerId and s.createdAt >= :since")
+    long countSubmissionsSince(@Param("ownerId") Long ownerId, @Param("since") Instant since);
+
+    @Query("select count(s) from Scan s where s.createdBy.id = :actorId and s.createdAt >= :since")
+    long countSubmissionsCreatedBySince(@Param("actorId") Long actorId, @Param("since") Instant since);
+
+    @Query("select count(s) from Scan s where s.domain.user.id = :ownerId " +
+            "and s.deletedAt is null and s.status in :statuses")
+    long countActiveForOwner(@Param("ownerId") Long ownerId, @Param("statuses") List<Scan.Status> statuses);
+
+    @Query("select count(s) from Scan s where s.createdBy.id = :actorId " +
+            "and s.deletedAt is null and s.status in :statuses")
+    long countActiveCreatedBy(@Param("actorId") Long actorId, @Param("statuses") List<Scan.Status> statuses);
 }

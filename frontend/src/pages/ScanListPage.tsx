@@ -26,7 +26,7 @@ export default function ScanListPage() {
     return () => { current = false; controller.abort(); };
   }, [query, retry]);
 
-  return <main className="mx-auto max-w-6xl px-6 py-8">
+  return <div className="mx-auto max-w-6xl px-6 py-8">
     <Link to="/" className="text-accent hover:underline">Voltar ao painel</Link>
     <h1 className="mt-4 text-3xl font-semibold text-white">Varreduras</h1>
     <p className="mt-2 text-sm text-slate-400">Histórico de varreduras no seu escopo de acesso, incluindo domínios arquivados.</p>
@@ -73,5 +73,5 @@ export default function ScanListPage() {
         </nav>
       </>}
     </section>
-  </main>;
+  </div>;
 }

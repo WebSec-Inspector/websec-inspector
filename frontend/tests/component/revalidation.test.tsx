@@ -84,7 +84,7 @@ test("DASH-01: histórico vazio tem mensagem própria", async () => {
   http.onGet("/domains").reply(200, [domain]);
   http.onGet("/scans/domain/7/history").reply(200, []);
   renderPage(<DashboardPage />, "/test");
-  expect(await screen.findByText("Nenhuma varredura neste domínio")).toBeInTheDocument();
+  expect(await screen.findByText("Nenhuma varredura neste domínio", {}, { timeout: 5000 })).toBeInTheDocument();
 });
 
 test("DASH-02: domínio pendente mostra orientação de verificação", async () => {

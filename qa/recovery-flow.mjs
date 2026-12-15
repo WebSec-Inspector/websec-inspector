@@ -11,7 +11,7 @@ import { startFixture } from './fixture-server.mjs';
 
 assert.equal(process.env.QA_ALLOW_ACTIVE_LOCAL_SCAN, '1', 'Use QA_ALLOW_ACTIVE_LOCAL_SCAN=1 para executar somente o fixture local');
 const exec = promisify(execFile);
-const api = process.env.QA_API_URL || 'http://localhost:8080/api';
+const api = process.env.QA_API_URL || 'http://127.0.0.1:5173/api';
 const evidence = { at: new Date().toISOString(), target: 'host.docker.internal', stages: [], flow: 'worker-recovery' };
 let fixture;
 

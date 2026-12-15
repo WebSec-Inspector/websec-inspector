@@ -1,9 +1,13 @@
 package br.utfpr.websec.service;
 
 import br.utfpr.websec.dto.AdminUserResponse;
+import br.utfpr.websec.dto.AdminAuditResponse;
 import br.utfpr.websec.exception.ResourceNotFoundException;
+import br.utfpr.websec.model.AdminAuditEvent;
 import br.utfpr.websec.model.User;
+import br.utfpr.websec.repository.AdminAuditEventRepository;
 import br.utfpr.websec.repository.UserRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,10 +18,14 @@ import java.util.List;
 public class UserAdministrationService {
 
     private final UserRepository userRepository;
+    private final AdminAuditEventRepository auditEventRepository;
     private final AccessControlService accessControlService;
 
-    public UserAdministrationService(UserRepository userRepository, AccessControlService accessControlService) {
+    public UserAdministrationService(UserRepository userRepository,
+                                     AdminAuditEventRepository auditEventRepository,
+                                     AccessControlService accessControlService) {
         this.userRepository = userRepository;
+        this.auditEventRepository = auditEventRepository;
         this.accessControlService = accessControlService;
     }
 
@@ -27,6 +35,19 @@ public class UserAdministrationService {
         accessControlService.requireAdministrator(actor);
         return userRepository.findAll(Sort.by(Sort.Direction.ASC, "name")).stream()
                 .map(this::toResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminAuditResponse> listAuditEvents(String actorEmail, int limit) {
+        User actor = getUserByEmail(actorEmail);
+        accessControlService.requireAdministrator(actor);
+        if (limit < 1 || limit > 200) {
+            throw new IllegalArgumentException("O limite de eventos deve estar entre 1 e 200");
+        }
+        return auditEventRepository.findLatest(PageRequest.of(0, limit))
+                .stream()
+                .map(AdminAuditResponse::from)
                 .toList();
     }
 
@@ -48,11 +69,20 @@ public class UserAdministrationService {
             throw new IllegalStateException("Reatribua os clientes deste gerente antes de alterar seu perfil");
         }
 
+        User.Role previousRole = target.getRole();
+        Long previousManagerId = managerId(target);
+        if (previousRole == newRole) {
+            return toResponse(target);
+        }
+
         if (newRole != User.Role.CLIENTE) {
             target.setManager(null);
         }
         target.setRole(newRole);
-        return toResponse(userRepository.save(target));
+        User saved = userRepository.save(target);
+        auditEventRepository.save(new AdminAuditEvent(actor, saved, AdminAuditEvent.Action.ROLE_CHANGED,
+                previousRole, newRole, previousManagerId, managerId(saved)));
+        return toResponse(saved);
     }
 
     @Transactional
@@ -65,6 +95,8 @@ public class UserAdministrationService {
             throw new IllegalStateException("Somente usuários com perfil CLIENTE podem ser atribuídos a um gerente");
         }
 
+        Long previousManagerId = managerId(client);
+
         if (managerId == null) {
             client.setManager(null);
         } else {
@@ -74,7 +106,13 @@ public class UserAdministrationService {
             }
             client.setManager(manager);
         }
-        return toResponse(userRepository.save(client));
+        User saved = userRepository.save(client);
+        Long newManagerId = managerId(saved);
+        if (!java.util.Objects.equals(previousManagerId, newManagerId)) {
+            auditEventRepository.save(new AdminAuditEvent(actor, saved, AdminAuditEvent.Action.MANAGER_ASSIGNED,
+                    null, null, previousManagerId, newManagerId));
+        }
+        return toResponse(saved);
     }
 
     private User getUserByEmail(String email) {
@@ -89,6 +127,10 @@ public class UserAdministrationService {
 
     private AdminUserResponse toResponse(User user) {
         return new AdminUserResponse(user.getId(), user.getName(), user.getEmail(), user.getRole(),
-                user.getManager() == null ? null : user.getManager().getId());
+                managerId(user));
+    }
+
+    private Long managerId(User user) {
+        return user.getManager() == null ? null : user.getManager().getId();
     }
 }

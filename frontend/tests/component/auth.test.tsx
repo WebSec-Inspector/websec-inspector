@@ -83,7 +83,7 @@ describe("Autenticação — componentes reais, transporte HTTP simulado", () =>
     localStorage.setItem("websec_token", "qa-token");
     renderPage(<ProtectedRoute><AppShell><DashboardPage /></AppShell></ProtectedRoute>, "/test");
     fireEvent.click(screen.getByRole("button", { name: "Minha conta" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sair" }));
+    fireEvent.click(screen.getByRole("button", { name: "Sair" }));
     expect(await screen.findByRole("heading", { name: "Login de teste" })).toBeInTheDocument();
     expect(localStorage.getItem("websec_token")).toBeNull();
   });

@@ -41,8 +41,18 @@ Os scans são excluídos logicamente (`deleted_at`) para preservar findings e hi
 
 - `PUT /api/admin/users/{userId}/role` — administrador altera o perfil. Exemplo: `{"role":"GERENTE"}`.
 - `PUT /api/admin/users/{userId}/manager` — administrador atribui um cliente a um gerente. Exemplo: `{"managerId":17}`. Para remover o vínculo, envie `{"managerId":null}`.
+- `GET /api/admin/audit?limit=50` — lista eventos recentes de alterações de papel e atribuições de gerente. O limite padrão é 50 e o máximo é 200; a rota exige administrador.
 
-As rotas `/api/admin/**` também são protegidas no Spring Security pela autoridade `ROLE_ADMINISTRADOR`. O service repete a validação administrativa para defesa em profundidade.
+As rotas `/api/admin/**` também são protegidas no Spring Security pela autoridade `ROLE_ADMINISTRADOR`. O service repete a validação administrativa para defesa em profundidade. Mudanças efetivas de papel ou gerente gravam ator, usuário-alvo, valores anteriores e novos, ação e horário na mesma transação da alteração. Reenvios sem mudança não criam evento. A trilha cobre essas duas operações; não representa auditoria geral de login, exclusão ou todas as ações futuras.
+
+## Limites de submissão
+
+O backend serializa as checagens por usuário e aplica os seguintes padrões:
+
+- até 5 submissões por hora e 2 scans pendentes/em execução por proprietário;
+- até 20 submissões por hora e 5 scans pendentes/em execução criados por um gerente/administrador para contas de terceiros.
+
+Ao exceder o limite, a API responde HTTP `429` com código estável, mensagem e valor do limite. Os valores podem ser ajustados por `WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_OWNER`, `WEBSEC_SCAN_MAX_ACTIVE_PER_OWNER`, `WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_ACTOR` e `WEBSEC_SCAN_MAX_ACTIVE_PER_ACTOR`. São limites iniciais de proteção operacional, não quotas comerciais nem limites por hostname.
 
 ## Ownership e respostas HTTP
 

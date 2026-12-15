@@ -28,10 +28,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the server .env}
     volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U websec -d websec"]
+      test: [CMD-SHELL, "pg_isready -U websec -d websec && psql -U websec -d websec -tAc 'SELECT 1' | grep -qx 1"]
       interval: 10s
       timeout: 5s
       retries: 12
+    networks: [app_internal]
 
   redis:
     <<: *defaults
@@ -44,19 +45,76 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
+    networks: [app_internal]
 
   zap:
     <<: *defaults
     image: zaproxy/zap-stable
-    mem_limit: ${ZAP_MEMORY_LIMIT:-1536m}
+    mem_limit: ${ZAP_MEMORY_LIMIT:-2g}
     cpus: ${ZAP_CPU_LIMIT:-1.0}
-    command: [zap.sh, "-Xmx${ZAP_HEAP_SIZE:-1024m}", -daemon, -host, 0.0.0.0, -port, "8090", -config, api.disablekey=true, -config, "api.addrs.addr.name=.*", -config, api.addrs.addr.regex=true]
+    command: [zap.sh, "-Xmx${ZAP_HEAP_SIZE:-1024m}", -daemon, -host, 0.0.0.0, -port, "8090", -config, api.disablekey=true, -config, "api.addrs.addr.name=.*", -config, api.addrs.addr.regex=true, -config, network.connection.socksProxy.enabled=true, -config, network.connection.socksProxy.host=scan-egress, -config, network.connection.socksProxy.port=1080, -config, network.connection.socksProxy.version=5, -config, network.connection.socksProxy.dns=true]
+    networks: [zap_api, zap_egress_client]
+    depends_on:
+      scan-egress: {condition: service_healthy}
     healthcheck:
       test: [CMD, curl, -sf, "http://localhost:8090/JSON/core/view/version/"]
       interval: 30s
       timeout: 10s
       retries: 15
       start_period: 120s
+
+  scan-egress:
+    <<: *defaults
+    image: ghcr.io/websec-inspector/websec-inspector-worker:${IMAGE_TAG:?Set IMAGE_TAG to an immutable commit tag}
+    command: [python, egress_proxy.py]
+    mem_limit: ${SCAN_EGRESS_MEMORY_LIMIT:-128m}
+    environment:
+      SCAN_EGRESS_ALLOW_DEV_FIXTURE: "false"
+      SCAN_EGRESS_MAX_CONNECTIONS: ${SCAN_EGRESS_MAX_CONNECTIONS:-64}
+      SCAN_EGRESS_SOCKS_ENABLED: "true"
+    networks: [zap_egress_client, scan_egress]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; sockets=[socket.create_connection(('127.0.0.1',port),2) for port in (3128,1080)]; [item.close() for item in sockets]"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  backend-egress:
+    <<: *defaults
+    image: ghcr.io/websec-inspector/websec-inspector-worker:${IMAGE_TAG:?Set IMAGE_TAG to an immutable commit tag}
+    command: [python, egress_proxy.py]
+    mem_limit: ${SCAN_EGRESS_MEMORY_LIMIT:-128m}
+    environment:
+      SCAN_EGRESS_ALLOW_DEV_FIXTURE: "false"
+      SCAN_EGRESS_MAX_CONNECTIONS: ${SCAN_EGRESS_MAX_CONNECTIONS:-64}
+    networks: [backend_egress_client, backend_egress]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; s=socket.create_connection(('127.0.0.1',3128),2); s.close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  backend-dns:
+    <<: *defaults
+    image: ghcr.io/websec-inspector/websec-inspector-worker:${IMAGE_TAG:?Set IMAGE_TAG to an immutable commit tag}
+    command: [python, dns_txt_proxy.py]
+    mem_limit: ${DNS_PROXY_MEMORY_LIMIT:-64m}
+    cpus: ${DNS_PROXY_CPU_LIMIT:-0.1}
+    environment:
+      DNS_TXT_LISTEN_HOST: 0.0.0.0
+      DNS_TXT_LISTEN_PORT: "5353"
+      DNS_TXT_MAX_CONNECTIONS: ${DNS_TXT_MAX_CONNECTIONS:-32}
+      DNS_TXT_EGRESS_PROXY_HOST: backend-egress
+      DNS_TXT_EGRESS_PROXY_PORT: "3128"
+    networks: [backend_egress_client]
+    depends_on:
+      backend-egress: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import dns.message,dns.query; r=dns.query.udp(dns.message.make_query('example.com','TXT'),'127.0.0.1',port=5353,timeout=8); assert r.rcode() == 0"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
 
   mailpit:
     <<: *defaults
@@ -66,6 +124,7 @@ services:
       MP_DATABASE: /data/mailpit.db
       MP_MAX_MESSAGES: "100"
     volumes: [mailpit_data:/data]
+    networks: [app_internal]
 
   migrate:
     image: ghcr.io/websec-inspector/websec-inspector-worker:${IMAGE_TAG:?Set IMAGE_TAG to an immutable commit tag}
@@ -80,6 +139,7 @@ services:
       <<: *database
       SCHEMA_ADOPT_LEGACY: ${SCHEMA_ADOPT_LEGACY:-false}
     command: [python, schema_migrations.py]
+    networks: [app_internal]
 
   backend:
     <<: *defaults
@@ -90,6 +150,8 @@ services:
       postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
       migrate: {condition: service_completed_successfully}
+      backend-egress: {condition: service_healthy}
+      backend-dns: {condition: service_healthy}
     environment:
       WEBSEC_REPORTS_EMAIL_ENABLED: ${REPORT_EMAIL_ENABLED:-false}
       <<: *database
@@ -98,6 +160,19 @@ services:
       WEBSEC_CORS_ORIGINS: ${WEBSEC_CORS_ORIGINS:-https://${SITE_HOST}}
       JAVA_TOOL_OPTIONS: ${BACKEND_JAVA_TOOL_OPTIONS:--XX:InitialRAMPercentage=10.0 -XX:MaxRAMPercentage=65.0}
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+      WEBSEC_EGRESS_PROXY_HOST: backend-egress
+      WEBSEC_EGRESS_PROXY_PORT: "3128"
+      WEBSEC_DNS_RESOLVER_HOST: backend-dns
+      WEBSEC_DNS_RESOLVER_PORT: "5353"
+      WEBSEC_AI_ENABLED: ${WEBSEC_AI_ENABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      WEBSEC_AI_MODEL: ${WEBSEC_AI_MODEL:-qwen/qwen3.8-27b}
+      WEBSEC_AI_TIMEOUT_MS: ${WEBSEC_AI_TIMEOUT_MS:-45000}
+      WEBSEC_AI_MAX_FINDINGS: ${WEBSEC_AI_MAX_FINDINGS:-10}
+      WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_OWNER: ${WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_OWNER:-5}
+      WEBSEC_SCAN_MAX_ACTIVE_PER_OWNER: ${WEBSEC_SCAN_MAX_ACTIVE_PER_OWNER:-2}
+      WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_ACTOR: ${WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_ACTOR:-20}
+      WEBSEC_SCAN_MAX_ACTIVE_PER_ACTOR: ${WEBSEC_SCAN_MAX_ACTIVE_PER_ACTOR:-5}
     healthcheck:
       test: [CMD, curl, -fsS, "http://localhost:8080/v3/api-docs"]
       interval: 15s
@@ -105,6 +180,7 @@ services:
       retries: 12
       start_period: 45s
     volumes: [reports_data:/data/reports:ro]
+    networks: [app_internal, backend_egress_client]
 
   worker:
     <<: *defaults
@@ -119,6 +195,7 @@ services:
     environment:
       <<: *database
       ZAP_API_URL: http://zap:8090
+      ZAP_ACTIVE_SCAN_THREADS_PER_HOST: ${ZAP_ACTIVE_SCAN_THREADS_PER_HOST:-1}
       REPORTS_DIR: /data/reports
       REPORT_EMAIL_ENABLED: ${REPORT_EMAIL_ENABLED:-false}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -131,6 +208,7 @@ services:
       REPORT_FROM_EMAIL: ${REPORT_FROM_EMAIL:-}
       PYTHONUNBUFFERED: "1"
     volumes: [reports_data:/data/reports]
+    networks: [default, app_internal, zap_api]
 
   frontend:
     <<: *defaults
@@ -157,6 +235,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 12
+    networks: [default, app_internal]
 
 volumes:
   postgres_data:
@@ -165,3 +244,15 @@ volumes:
   mailpit_data:
   caddy_data:
   caddy_config:
+
+networks:
+  app_internal:
+    internal: true
+  zap_api:
+    internal: true
+  zap_egress_client:
+    internal: true
+  backend_egress_client:
+    internal: true
+  scan_egress: {}
+  backend_egress: {}

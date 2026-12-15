@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import ScanFindings from "../components/ScanFindings";
 import ReportDownload from "../components/ReportDownload";
 import ScanStatusBadge from "../components/ScanStatusBadge";
+import AiAnalysisPanel from "../components/AiAnalysisPanel";
 import { ErrorPanel, LoadingPanel, StatePanel } from "../components/FeedbackState";
 import { useScanPolling } from "../hooks/useScanPolling";
 import { useAuth } from "../context/AuthContext";
@@ -195,6 +196,7 @@ export default function ScanReportPage() {
         </div>
       )}
 
+      {scan.status === "COMPLETED" && scan.findings.length > 0 && <AiAnalysisPanel scanId={scan.id} />}
       {scan.status === "COMPLETED" && <ReportDownload key={reportRefresh} scanId={scan.id} />}
       <Findings scan={scan} transient={transient} onAssessmentSaved={()=>setReportRefresh(n=>n+1)} />
     </Shell>

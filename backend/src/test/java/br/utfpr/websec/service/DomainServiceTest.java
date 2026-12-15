@@ -89,6 +89,19 @@ class DomainServiceTest {
     }
 
     @Test
+    void permiteCadastrarDominioAntesDaPropagacaoDnsParaFazerAProvaDepois() {
+        String hostname = "not-yet-published-" + java.util.UUID.randomUUID() + ".example.invalid";
+        when(domains.findCanonicalDomains(hostname, client.getId())).thenReturn(List.of());
+
+        DomainCreationResult result = service.createDomain(client.getEmail(), new CreateDomainRequest(hostname, null));
+
+        assertTrue(result.created());
+        assertEquals(hostname, result.response().hostname());
+        assertNotNull(result.response().verificationToken());
+        assertNull(result.response().verifiedAt());
+    }
+
+    @Test
     void cadastroIdempotenteMantemMesmoIdEToken() {
         Domain existing = domain(20L, client, "localhost", true);
         existing.setVerificationToken("published-token");

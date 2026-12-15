@@ -4,6 +4,8 @@
 
 Plataforma web para avaliação automatizada de segurança de aplicações acessíveis por HTTP/HTTPS. O alvo precisa passar por uma verificação de controle do domínio antes que a análise seja colocada em fila. As varreduras são executadas de forma assíncrona por um worker isolado, utilizando OWASP ZAP.
 
+O Active Scan envia requisições de teste e pode alterar dados ou acionar funcionalidades do alvo. Use somente sistemas sob autorização explícita, preferencialmente staging ou fixtures controladas. A prova do domínio não substitui a política de saída de rede do scanner.
+
 As regras de perfis, ownership, escopo gerencial, endpoints administrativos e bypass de desenvolvimento estão documentadas em [`docs/controle-acesso.md`](docs/controle-acesso.md).
 
 ## Aplicação hospedada na AWS
@@ -15,8 +17,13 @@ O Caddy fornece HTTPS e encaminha as requisições para o frontend e a API;
 PostgreSQL, Redis, OWASP ZAP, worker e Mailpit permanecem na rede interna dos containers.
 Para utilizar a versão hospedada, abra o link e crie sua conta pelo site.
 
-O GitHub Actions executa testes e validações, publica as imagens no GitHub Container
-Registry e atualiza a aplicação automaticamente após pushes ou merges na branch `main`.
+O GitHub Actions executa testes e validações e publica imagens no GitHub Container
+Registry. Publicação de imagem e deploy são etapas separadas: o job de produção
+depende das variáveis, credenciais e do canal de deploy configurados no GitHub.
+Confira `/version.txt` para identificar o commit realmente servido. Na revisão
+operacional de 11/12/2026, a versão pública `55ddd47` havia sido publicada
+manualmente; o primeiro deploy automático ainda aguardava acesso de leitura ao
+GHCR e ativação do temporizador. As varreduras públicas permaneciam bloqueadas.
 A infraestrutura utiliza créditos temporários do plano gratuito da AWS; a continuidade
 da hospedagem depende da disponibilidade desses créditos. O endereço pode mudar
 se a instância for parada e iniciada novamente.
@@ -35,11 +42,12 @@ Veja também a [documentação da hospedagem e do CI/CD](docs/hospedagem.md).
 | Backend | Java 17, Spring Boot 3.3.2, Spring Security, JWT |
 | Persistência | PostgreSQL, Spring Data JPA |
 | Processamento | Python, Redis |
-| Segurança | OWASP ZAP |
-| Relatórios | ReportLab, SMTP/MailHog |
+| Segurança | OWASP ZAP, proxy HTTP/CONNECT de egress |
+| Análise assistida | Groq API (`qwen/qwen3.8-27b`), opcional e sob demanda |
+| Relatórios | ReportLab; MailHog/Mailpit para testes SMTP |
 | API | REST, OpenAPI/Swagger |
 | Infraestrutura | Docker, Docker Compose |
-| Observabilidade | Prometheus, Grafana |
+| Observabilidade | Prometheus/Grafana opcionais; métricas e alertas de produção parciais |
 
 ## Estrutura do projeto
 
@@ -99,13 +107,22 @@ git clone https://github.com/WebSec-Inspector/websec-inspector.git
 cd websec-inspector
 ```
 
-### 3. Subir o ambiente
+### 3. Preparar o segredo local e subir o ambiente
+
+Copie o exemplo e gere uma chave aleatória para JWT. A chave fica no `.env`, ignorado pelo Git.
+
+```bash
+cp .env.example .env
+python -c "from pathlib import Path; import secrets; p=Path('.env'); s=p.read_text(); p.write_text(s.replace('JWT_SECRET=', 'JWT_SECRET='+secrets.token_urlsafe(48), 1))"
+```
+
+O Compose falha se `JWT_SECRET` estiver vazio. Use uma chave diferente em cada ambiente e não reutilize a chave de desenvolvimento em staging ou produção.
 
 ```bash
 docker compose up --build
 ```
 
-Na primeira execução, o Docker irá baixar as imagens necessárias, construir `backend`, `frontend` e `worker`, criar a rede do projeto e iniciar PostgreSQL, Redis, OWASP ZAP e MailHog.
+Na primeira execução, o Docker irá baixar as imagens necessárias, construir `backend`, `frontend` e `worker`, criar as redes internas do projeto e iniciar PostgreSQL, Redis, OWASP ZAP, os proxies `scan-egress` e `backend-egress` e MailHog. O ZAP não tem saída direta; requisições de alvo passam pelo proxy do scanner, que restringe endereços e portas. A API usa outro proxy para verificar meta tags. A exceção de fixture local não é usada na composição de produção. Portas de desenvolvimento publicadas no host ficam limitadas a `127.0.0.1`, incluindo a API do ZAP.
 
 Prometheus e Grafana são opcionais. Para incluir esses serviços locais, utilize
 `docker compose --profile monitoring up -d`.
@@ -128,8 +145,8 @@ docker compose up -d
 |---|---|
 | Websec Inspector | https://52-14-137-110.sslip.io/login |
 | Frontend | http://localhost:5173 |
-| Backend API | http://localhost:8080 |
-| Swagger UI | http://localhost:8080/swagger-ui.html |
+| Backend API (mesma origem) | http://localhost:5173/api |
+| Swagger UI | http://localhost:5173/swagger-ui.html |
 | MailHog | http://localhost:8025 |
 | Prometheus | http://localhost:9090 |
 | Grafana | http://localhost:3000 |
@@ -166,22 +183,16 @@ docker compose ps
 O `docker-compose.yml` inicia os serviços e liga suas dependências. O fluxo principal é:
 
 ```text
-Frontend
-   ↓
-Backend API
-   ├── PostgreSQL
-   └── Redis
-          ↓
-       Worker
-          ↓
-      OWASP ZAP
-          ↓
-   Findings / PDF
-          ↓
-       MailHog
+Frontend ──→ Backend API ──→ PostgreSQL (estado durável e jobs)
+                    │
+                    ├──────→ Redis (notificação)
+                    └──────→ backend-egress (verificação por meta tag)
+
+Worker (claim com lease) ──→ OWASP ZAP ──→ scan-egress ──→ alvo HTTP/HTTPS autorizado
+       └──────────────────────────────→ Findings, PDF e e-mail
 ```
 
-A aplicação frontend conversa com a API. A API grava os dados no PostgreSQL e coloca scans autorizados na fila Redis. O worker consome a fila, executa a análise no ZAP, persiste os resultados e gera o relatório.
+A aplicação frontend conversa com a API. A API grava o scan autorizado no PostgreSQL e usa Redis para notificar o worker. O worker reivindica o job no banco com lease e token de posse, executa o ZAP, persiste os resultados e processa PDF e e-mail em estados separados.
 
 ## Documentação
 
@@ -211,7 +222,7 @@ Após migração 013, não remova hashes consumidos de famílias ainda válidas:
 detectam replay. Manutenção pode excluir famílias expiradas (`expires_at < now()`);
 as linhas de refresh são removidas por cascade. Não registre cookies/tokens/hashes.
 
-- [`docs/aws-cloud.md`](docs/aws-cloud.md) — hospedagem atual na AWS, acesso público, CI/CD e operação.
+- [`docs/hospedagem.md`](docs/hospedagem.md) — hospedagem na AWS, acesso público, CI/CD e operação.
 - [`docs/oracle-cloud.md`](docs/oracle-cloud.md) — alternativa de infraestrutura Oracle, pendente de capacidade A1.
 - [`docs/arquitetura.md`](docs/arquitetura.md) — arquitetura, fluxo e decisões técnicas.
 - [`docs/equipe.md`](docs/equipe.md) — designação técnica, organização das responsabilidades.

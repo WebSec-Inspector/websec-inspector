@@ -24,6 +24,23 @@
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 10px 14px;
+  border: 1px solid var(--color-ws-border);
+  border-radius: 8px;
+  color: var(--color-ws-primary);
+  background: var(--color-ws-surface);
+  transform: translateY(-150%);
+}
+
+.skip-link:focus {
+  transform: translateY(0);
+}
+
 .app-header {
   z-index: 5;
   height: 80px;

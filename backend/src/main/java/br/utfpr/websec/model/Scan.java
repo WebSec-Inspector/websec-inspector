@@ -17,6 +17,11 @@ public class Scan {
     @JoinColumn(name = "domain_id")
     private Domain domain;
 
+    /** Usuário autenticado que enviou a solicitação; nulo somente em linhas legadas. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "created_by_user_id")
+    private User createdBy;
+
     @Column(length = 120)
     private String name;
 
@@ -70,6 +75,8 @@ public class Scan {
     public boolean isDeleted() { return deletedAt != null; }
     public Domain getDomain() { return domain; }
     public void setDomain(Domain domain) { this.domain = domain; }
+    public User getCreatedBy() { return createdBy; }
+    public void setCreatedBy(User createdBy) { this.createdBy = createdBy; }
     public Status getStatus() { return status; }
     public void setStatus(Status status) { this.status = status; }
     public String getFailureCode() { return failureCode; }

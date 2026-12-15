@@ -29,6 +29,7 @@ jobs:
           --health-cmd "pg_isready -U websec_test -d websec_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
+      JWT_SECRET: validation-only-not-a-production-secret
       TEST_POSTGRES_DSN: postgresql://websec_test:test-only@localhost:5432/websec_test
       TEST_POSTGRES_JDBC: jdbc:postgresql://localhost:5432/websec_test
       # Several cached Spring contexts share the disposable PostgreSQL instance.
@@ -66,10 +67,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node 20
+      - name: Setup Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -137,6 +138,8 @@ jobs:
       - frontend
       - worker
     runs-on: ubuntu-latest
+    env:
+      JWT_SECRET: validation-only-not-a-production-secret
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -1,6 +1,10 @@
 # WebSec Inspector — Documento de Requisitos
 
-**Atualizado em:** 09/09/2026
+**Atualizado em:** 14/12/2026
+
+**Base comparativa:** `main` em `2d2dbe9`; o estado descrito inclui as alterações desta branch em 14/12/2026, ainda sem publicação em produção.
+
+Os estados abaixo distinguem código integrado, validação automatizada e prontidão operacional. Uma publicação de imagem, um job de CI verde e um deploy confirmado são evidências diferentes.
 
 Este documento registra os requisitos do produto e separa requisito de estado atual de implementação.
 
@@ -29,10 +33,12 @@ O resultado é composto por achados de segurança, classificação de risco, rec
 - geração de relatório;
 - envio de relatório por e-mail;
 - histórico de scans;
-- evolução para classificação CVSS;
-- evolução para checks baseados no OWASP Top 10;
-- observabilidade;
-- administração.
+- avaliação manual CVSS-B 4.0 com histórico;
+- análise assistida por IA, sob demanda, para orientar a leitura e correção dos achados;
+- histórico paginado e comparação conservadora de varreduras;
+- geração e download autorizado de relatórios PDF;
+- painéis principal e administrativo;
+- observabilidade e operação como frentes de estabilização.
 
 ### Fora do escopo
 
@@ -48,10 +54,10 @@ O resultado é composto por achados de segurança, classificação de risco, rec
 
 | Status | Definição |
 |---|---|
-| ✅ Implementado | Requisito atendido pelo código atual. |
-| 🟡 Parcial | Existe implementação, mas o requisito ainda não está completo. |
-| 🚧 Em desenvolvimento | Próximo foco de implementação. |
-| ⬜ Pendente | Ainda não implementado. |
+| Implementado | Existe comportamento correspondente no código integrado. |
+| Validado | Existe execução automatizada identificável para o cenário e ambiente citados. |
+| Parcial | O fluxo existe, mas há cobertura, configuração ou validação operacional pendente. |
+| Pendente | Não existe implementação ou evidência suficiente no recorte consultado. |
 
 ---
 
@@ -59,18 +65,20 @@ O resultado é composto por achados de segurança, classificação de risco, rec
 
 | ID | Requisito | Estado | Observação |
 |---|---|---|---|
-| RF01 | Permitir cadastro e login de usuário com JWT. | ✅ | Implementado no backend e frontend. |
-| RF02 | Permitir submissão de URL para análise. | ✅ | URL é normalizada e o hostname é extraído. |
-| RF03 | Verificar propriedade do domínio antes do scan. | ✅ | DNS TXT e meta tag. |
-| RF04 | Executar verificações de segurança utilizando OWASP ZAP. | 🟡 | Spider + active scan estão implementados; checks próprios do OWASP Top 10 ainda não. |
-| RF05 | Executar verificações customizadas além do ZAP. | ⬜ | Ainda não implementado. |
-| RF06 | Classificar vulnerabilidades utilizando CVSS. | 🟡 | Há score aproximado baseado no risco ZAP; não é CVSS real. |
-| RF07 | Manter histórico de scans por usuário/domínio. | 🟡 | Endpoint possui ownership/escopo por perfil; integração da interface ainda pendente. |
-| RF08 | Comparar duas execuções. | ⬜ | Ainda não implementado. |
-| RF09 | Gerar relatório PDF. | 🟡 | PDF é gerado pelo worker; associação persistida em `Report` ainda precisa ser completada. |
-| RF10 | Enviar relatório por e-mail. | 🟡 | Funciona no ambiente de desenvolvimento via MailHog; integração com destinatário real ainda não está concluída. |
-| RF11 | Oferecer painel administrativo. | 🟡 | Perfis e endpoints administrativos de backend existem; painel de interface ainda não está implementado. |
-| RF12 | Processar scans de forma assíncrona. | ✅ | Redis + worker Python. |
+| RF01 | Cadastrar, autenticar e encerrar sessões de usuário. | Implementado | Access JWT curto e refresh opaco rotativo; logout/replay revogam a família de refresh. JWT já emitido permanece válido até expirar. |
+| RF02 | Submeter URL preservando alvo executado e texto original. | Implementado | A URL normalizada mantém porta, caminho e query; `target_url` e `submitted_url` são persistidos. |
+| RF03 | Comprovar controle do hostname antes de colocar o scan em fila. | Implementado | DNS TXT ou meta tag; a verificação HTTP usa o proxy obrigatório, sem redirects e com corpo limitado. |
+| RF04 | Executar Spider e Active Scan pelo OWASP ZAP em alvo autorizado. | Validado em staging | E2E usa fixture local descartável pela rota do proxy; varredura ativa exige autorização e pode afetar o alvo. A composição atual ainda precisa ser implantada em produção. |
+| RF05 | Executar checks próprios além do ZAP. | Pendente | Não há catálogo customizado integrado e validado. |
+| RF06 | Registrar avaliação CVSS-B 4.0. | Parcial | As 11 métricas, vetor, justificativa, autoria e histórico são persistidos; depende de avaliação humana e não cobre todos os findings. O risco textual ZAP continua separado. |
+| RF07 | Consultar histórico por domínio com paginação e filtros. | Implementado | API e interface respeitam ownership e escopo gerencial. |
+| RF08 | Comparar duas varreduras concluídas do mesmo domínio. | Implementado | A comparação é conservadora; ausência de identidade suficiente não é tratada automaticamente como correção. |
+| RF09 | Gerar, persistir e baixar PDF com autorização. | Implementado | Jobs, leases, retries e estado do PDF são independentes do estado concluído do scan. |
+| RF10 | Solicitar entrega do PDF por e-mail. | Parcial | Há fila e histórico de tentativas; Mailpit é usado em teste e o provedor externo não foi comprovado. A configuração pode permanecer desativada. |
+| RF11 | Administrar usuários, papéis e indicadores. | Parcial | Painel e endpoints estão integrados; algumas telas são somente leitura. Alterações de papel e gerente agora têm eventos de auditoria persistentes e consulta administrativa limitada. |
+| RF12 | Processar scans de forma assíncrona e recuperável. | Validado em staging | PostgreSQL mantém o trabalho durável; Redis notifica o worker; leases, fencing token e até três tentativas permitem recuperação. |
+| RF13 | Cancelar uma solicitação ainda não enfileirada. | Implementado | O cancelamento é limitado ao estado `PENDING_VERIFICATION`. |
+| RF14 | Solicitar análise assistida dos achados de uma varredura concluída. | Parcial | Endpoint autenticado, cache por varredura, limites de entrada, sanitização e testes com API simulada implementados. A chave Groq é externa e o fluxo real depende de configuração e validação em staging. A resposta é consultiva e não modifica achados, severidade ZAP ou CVSS. |
 
 ---
 
@@ -78,16 +86,16 @@ O resultado é composto por achados de segurança, classificação de risco, rec
 
 | ID | Requisito | Estado | Observação |
 |---|---|---|---|
-| RNF01 | Autenticação e autorização nos endpoints protegidos. | 🟡 | JWT e autorização por perfil/ownership implementados para scans e histórico; outros recursos poderão exigir regras específicas quando ganharem endpoints. |
-| RNF02 | Isolar execução dos scanners em containers. | ✅ | Worker e ZAP separados. |
-| RNF03 | Utilizar fila para desacoplar API e execução. | ✅ | Redis. |
-| RNF04 | Disponibilizar observabilidade com métricas e dashboards. | 🟡 | Containers preparados; integração efetiva ainda pendente. |
-| RNF05 | Disponibilizar CI/CD. | ⬜ | Não há pipeline funcional no estado atual. |
-| RNF06 | Documentar API com OpenAPI/Swagger. | ✅ | Springdoc configurado. |
-| RNF07 | Interface responsiva em React + TailwindCSS. | 🟡 | Interface atual implementada; evolução visual e cobertura funcional continuam no backlog do Project. |
-| RNF08 | Nunca executar scan sem verificação de propriedade. | ✅ | A transição para `QUEUED` exige verificação. |
-| RNF09 | Isolar recursos por usuário. | 🟡 | Ownership de scans/histórico e escopo gerencial implementados; recursos sem endpoints próprios não possuem API de acesso nesta entrega. |
-| RNF10 | Versionar o schema do banco. | ⬜ | Atualmente utiliza `ddl-auto: update`. |
+| RNF01 | Proteger endpoints e dados por autenticação, papel e ownership. | Implementado | Há testes de cliente, gerente, administrador e isolamento entre contas; a revogação imediata de access JWT não é oferecida. |
+| RNF02 | Isolar worker e scanner em containers e restringir sua rede. | Implementado no Compose | ZAP não compartilha a rede da API e não tem saída direta. O tráfego de alvo segue pelo proxy de egress; a topologia ainda não está comprovada na VM de produção. |
+| RNF03 | Manter trabalho recuperável sem depender de entrega única do Redis. | Validado em staging | O banco é a fonte durável; Redis funciona como notificação. |
+| RNF04 | Coletar métricas, dashboards e alertas operacionais. | Parcial | Prometheus/Grafana estão preparados para uso local; métricas completas de API/worker e alertas não foram evidenciados. |
+| RNF05 | Automatizar CI, publicação e deploy com alinhamento de release. | Parcial | CI e staging E2E existem; o deploy em produção depende de variáveis, credenciais e ativação do canal, e não estava comprovado automaticamente na revisão de 11/12/2026. |
+| RNF06 | Documentar API com OpenAPI/Swagger. | Implementado | Springdoc está configurado. |
+| RNF07 | Manter a interface responsiva e acessível. | Parcial | Há estados de carregamento/erro/vazio e testes de teclado/ARIA. Smoke visual em login e histórico, em 320, 375, 768, 1024 e 1440 px, não encontrou overflow horizontal; cobertura de todas as telas e paridade com o Figma ainda não estão comprovadas. |
+| RNF08 | Não enfileirar scan sem prova de controle do domínio e impedir acesso a destinos internos. | Implementado no código/Compose | A transição para `QUEUED` exige verificação, exceto bypass autorizado em ambiente de desenvolvimento. A API e o ZAP usam proxy fail-closed; a liberação pública depende de implantação e teste na VM. |
+| RNF09 | Restringir cada recurso ao proprietário e ao escopo gerencial autorizado. | Implementado | Regras de acesso e testes cobrem os principais recursos e papéis. |
+| RNF10 | Versionar e validar o schema do banco. | Implementado | Migrations SQL imutáveis com checksum; Hibernate usa `ddl-auto: validate`. Backup externo e teste recorrente de restauração ainda precisam de evidência operacional. |
 
 ---
 
@@ -118,7 +126,15 @@ A ferramenta de scanning deve permanecer separada da API de negócio.
 
 ### RF-S05 — Natureza não destrutiva
 
-O produto não deve executar funcionalidades de exploração destrutiva como objetivo do projeto.
+O Active Scan do ZAP envia requisições de teste e pode modificar dados ou acionar funcionalidades. O produto deve limitar a execução a alvos sob autorização e priorizar fixtures ou staging controlados; não deve prometer que toda varredura é inofensiva.
+
+### RF-S06 — Política de saída do scanner
+
+O Compose separa ZAP e API do serviço de proxy e da rede de saída. O proxy verifica todas as respostas DNS, rejeita endereços não globais, reservados e especiais, permite somente portas web definidas, conecta ao IP validado e trata redirects pelo mesmo caminho. A verificação por meta tag não segue redirects e limita o corpo. Testes unitários cobrem IPv4/IPv6, respostas DNS mistas, endereços especiais, portas e exceções do fixture local. Scans públicos permanecem bloqueados até implantação e validação desse caminho na VM.
+
+### RF-S07 — Limites de execução
+
+Há limites configuráveis de submissão por hora e scans ativos por proprietário e por solicitante (20/hora e 5 ativos por gerente/administrador, 5/hora e 2 ativos por proprietário, por padrão). Locks transacionais serializam a checagem. Timeouts do ZAP e da chamada à API também são configuráveis. O limite por domínio/alvo e ajuste com dados de produção continuam pendentes.
 
 ---
 
@@ -149,9 +165,10 @@ Deve possuir:
 Deve possuir:
 
 - domínio;
-- estado;
-- timestamps;
-- futuramente, alvo original completo.
+- `target_url` normalizada efetivamente executada;
+- `submitted_url` original, quando disponível;
+- estado e timestamps;
+- contador de tentativas, token do worker, heartbeat e lease.
 
 Estados atuais:
 
@@ -161,6 +178,7 @@ QUEUED
 RUNNING
 COMPLETED
 FAILED
+CANCELLED
 ```
 
 ### Finding
@@ -169,16 +187,22 @@ Deve possuir:
 
 - scan;
 - identificação/categoria;
-- descrição;
-- score;
-- severidade;
+- regra ZAP, CWE/WASC quando fornecidos e evidência técnica;
+- URL afetada, método e parâmetro quando disponíveis;
+- severidade/score aproximado do risco ZAP, separados de CVSS;
 - recomendação.
+
+Avaliações CVSS-B 4.0 são registros humanos versionados, com vetor e justificativa; finding sem avaliação permanece explicitamente não avaliado.
 
 ---
 
 ## 8. Requisitos de relatório
 
-O relatório deverá evoluir para conter:
+O PDF atual persiste em estado próprio, tem download autenticado e pode ser reemitido sem alterar o estado `COMPLETED` do scan. O conteúdo inclui identificação do alvo, resumo, achados, evidências técnicas e avaliação CVSS quando existente.
+
+A evolução do relatório deve incluir metodologia, escopo, versão do scanner e histórico CVSS de forma legível, além de validação visual para relatórios curtos, extensos e com campos longos. A aceitação de SMTP não deve ser apresentada como confirmação de entrega na caixa do destinatário.
+
+O contrato de produto continua exigindo:
 
 - identificação do alvo;
 - data da análise;
@@ -191,21 +215,21 @@ O relatório deverá evoluir para conter:
 - recomendações;
 - informações suficientes para auditoria da execução.
 
-O PDF atual representa uma primeira versão funcional e ainda não atende a todo esse conjunto.
+A versão atual atende à geração e entrega autenticada do PDF; metodologia, escopo detalhado, versão do scanner e apresentação completa do histórico CVSS continuam no backlog.
 
 ---
 
 ## 9. Critérios de aceitação gerais
 
-1. Toda funcionalidade deve possuir uma história ou item rastreável no GitHub Projects.
-2. Endpoints devem estar documentados no Swagger.
-3. Um scan não pode entrar em `QUEUED` sem verificação de propriedade.
-4. Erros devem produzir resposta HTTP coerente e mensagem compreensível.
-5. O worker deve atualizar o estado do scan.
-6. Falhas no processamento devem resultar em `FAILED`.
-7. O envio de e-mail não deve derrubar um scan já concluído.
-8. Dados pertencentes a outro usuário não devem ser retornados por endpoints protegidos.
-9. Funcionalidades marcadas como implementadas na documentação devem ser demonstráveis no código.
+1. A história deve registrar escopo, responsável, critérios de aceite, dependências e evidência esperada.
+2. Endpoints devem estar documentados no OpenAPI.
+3. Scan só pode entrar em `QUEUED` após verificação ou bypass explicitamente autorizado.
+4. Testes negativos devem cobrir ownership, perfis e acesso fora do escopo.
+5. Falhas recuperáveis devem respeitar lease/token e não aceitar conclusão de worker obsoleto.
+6. Falhas de PDF ou e-mail não podem apagar nem reverter scan concluído.
+7. Egress, redirects e destinos privados devem ser testados com fixtures controladas.
+8. Relatório, entrega de e-mail e scan devem expor estados separados.
+9. Funcionalidade marcada como implementada deve ter evidência de código; funcionalidade validada deve indicar workflow, SHA e ambiente.
 
 ---
 
@@ -216,58 +240,43 @@ Uma história somente deve ser considerada concluída quando:
 - código implementado;
 - fluxo integrado;
 - tratamento de erro mínimo;
-- teste correspondente quando aplicável;
+- teste correspondente e execução identificável quando aplicável;
 - documentação atualizada;
 - critério de aceitação demonstrável;
 - status atualizado no GitHub Projects.
 
 ---
 
-## 11. Priorização atual
+## 11. Priorização de estabilização
 
-A priorização operacional e o estado de execução devem ser acompanhados no GitHub Projects. Abaixo permanece somente a ordem técnica de referência:
+O estado de execução, responsável e issue devem permanecer no GitHub Projects. A ordem técnica abaixo segue os riscos evidenciados no corte de 14/12/2026.
 
-### P0 — Integridade e segurança
+### P0 — Segurança, dados e release confiável
 
-- ownership de recursos;
-- alvo original;
-- consistência dos estados;
-- tratamento de falhas.
+- implantar e validar em produção a política de egress implementada nesta branch contra redirects, IPv4/IPv6 privados/especiais, respostas DNS mistas e portas fora do escopo;
+- provar paridade entre SHA testado, publicado no GHCR, implantado e servido em `/version.txt`;
+- concluir primeiro deploy automático e confirmar health da stack sem habilitar scan antes dos controles de alvo;
+- manter regressão de acesso/refresh e testar backup, restauração do banco e recuperação dos PDFs.
 
-### P1 — Qualidade da análise
+### P1 — Precisão e operação
 
-- CVSS real;
-- classificação OWASP;
-- checks customizados;
-- evidências do ZAP;
-- relatório completo.
+- definir checks próprios com evidência, pré-condições e limites aprovados pelo produto;
+- adicionar métricas da API e worker, idade da fila, leases expirados, retries, duração de ZAP/PDF/e-mail e alertas;
+- revisar quotas por alvo e operação com dados reais; os limites iniciais por proprietário/solicitante e timeouts já estão implementados;
+- preservar o estado não avaliado e melhorar revisão humana de falsos positivos.
 
-### P2 — Produto
+### P2 — Entrega de produto
 
-- histórico;
-- comparação;
-- e-mail real;
-- frontend do resultado.
+- validar SMTP externo em ambiente controlado;
+- definir retenção, backup externo e limpeza auditável de PDFs;
+- revisar metodologia e legibilidade do PDF em diferentes tamanhos;
+- comparar interface com Figma por fluxo, validar mobile e registrar estados de erro/vazio/carregamento.
 
-### P3 — Operação
+### P3 — Evolução
 
-- testes automatizados;
-- Actuator;
-- Prometheus;
-- Grafana;
-- logs;
-- migrations;
-- CI/CD.
+- planejar escala com instância ZAP dedicada por worker ou pool isolado;
+- ampliar a trilha administrativa para novas operações quando forem incorporadas;
+- expandir teste de carga, falhas prolongadas e restauração;
+- manter requisitos, arquitetura, operação e exemplos alinhados ao código.
 
-### P4 — Administração
-
-- painel administrativo;
-- indicadores;
-- funcionalidades específicas de `ADMIN`.
-
-
-As regras implementadas para perfis Cliente, Gerente e Administrador estão detalhadas em [`controle-acesso.md`](controle-acesso.md).
-
-## Pendências auditadas em 31/10/2026
-
-Consulte [contratos funcionais](contratos-funcionais.md) e o [plano de resolução](superpowers/plans/2026-10-31-resolucao-lacunas.md). Os critérios pendentes não são considerados entregues pelo estado fechado de uma issue.
+As regras atuais para perfis Cliente, Gerente e Administrador estão em [`controle-acesso.md`](controle-acesso.md). A análise assistida por IA é uma capacidade aprovada e implementada sob demanda; depende de habilitação e credencial externa para uso. A avaliação CVSS, severidade ZAP e decisões de correção permanecem sob responsabilidade humana.

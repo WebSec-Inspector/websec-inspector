@@ -5,6 +5,8 @@ import br.utfpr.websec.exception.EmailAlreadyRegisteredException;
 import br.utfpr.websec.exception.ResourceNotFoundException;
 import br.utfpr.websec.exception.ExistingDomainTokenException;
 import br.utfpr.websec.exception.ScanStateChangedException;
+import br.utfpr.websec.exception.ScanLimitExceededException;
+import br.utfpr.websec.exception.AiAnalysisException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -19,6 +21,12 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(AiAnalysisException.class)
+    public ResponseEntity<Map<String, String>> handleAiAnalysis(AiAnalysisException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(Map.of("error", ex.getMessage(), "code", ex.getCode()));
+    }
+
     @ExceptionHandler(EmailAlreadyRegisteredException.class)
     public ResponseEntity<Map<String, String>> handleEmailAlreadyRegistered(EmailAlreadyRegisteredException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
@@ -28,6 +36,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ScanStateChangedException.class)
     public ResponseEntity<Map<String,String>> handleStateChanged(ScanStateChangedException ex){
         return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error",ex.getMessage(),"code","SCAN_STATE_CHANGED","status",ex.getStatus()));
+    }
+
+    @ExceptionHandler(ScanLimitExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleScanLimitExceeded(ScanLimitExceededException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(Map.of(
+                "error", ex.getMessage(), "code", ex.getCode(), "limit", ex.getLimit()));
     }
     @ExceptionHandler(ExistingDomainTokenException.class)
     public ResponseEntity<Map<String,Object>> handleExistingDomainToken(ExistingDomainTokenException ex){

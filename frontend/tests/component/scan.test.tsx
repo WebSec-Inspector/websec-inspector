@@ -92,7 +92,7 @@ describe("Scans — interface real e respostas HTTP controladas", () => {
     localStorage.setItem("websec_token", "qa-token");
     http.onGet("/findings/1/cvss").reply(200, { canAssess: false, assessment: null, history: [] });
     http.onGet("/scans/42").reply(200, { ...scan, status: "COMPLETED", findings: [{
-      id: 1, owaspCategory: "A05", description: "Cabeçalho ausente", cvssScore: 5.5, severity: "MEDIUM", recommendation: "Configurar cabeçalho",
+      id: 1, owaspCategory: "OWASP Top 10 2025 A05: Injection", description: "Cabeçalho ausente", cvssScore: 5.5, severity: "MEDIUM", recommendation: "Configurar cabeçalho",
     }] });
     renderPage(<div />, "/scans/42");
     expect(await screen.findByText("Cabeçalho ausente")).toBeInTheDocument();

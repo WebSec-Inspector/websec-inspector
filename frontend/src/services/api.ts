@@ -446,3 +446,50 @@ export async function getAdminDashboard(days = 7): Promise<AdminDashboardMetrics
   const { data } = await api.get(`/admin/dashboard?days=${days}`);
   return data as AdminDashboardMetrics;
 }
+
+export interface AiCapability {
+  available: boolean;
+  provider: string;
+  model: string;
+}
+
+export interface AiAnalysisResult {
+  scanId: number;
+  provider: string;
+  model: string;
+  generatedAt: string;
+  analyzedFindings: number;
+  omittedFindings: number;
+  analysis: string;
+}
+
+function parseAiCapability(data: unknown): AiCapability {
+  if (!data || typeof data !== 'object') throw invalidResponseError('capacidade de IA inválida');
+  const raw = data as Record<string, unknown>;
+  if (typeof raw.available !== 'boolean' || typeof raw.provider !== 'string' || typeof raw.model !== 'string') {
+    throw invalidResponseError('campos de capacidade de IA ausentes');
+  }
+  return { available: raw.available, provider: raw.provider, model: raw.model };
+}
+
+function parseAiAnalysis(data: unknown): AiAnalysisResult {
+  if (!data || typeof data !== 'object') throw invalidResponseError('resposta de análise de IA inválida');
+  const raw = data as Record<string, unknown>;
+  if (typeof raw.scanId !== 'number' || typeof raw.provider !== 'string' || typeof raw.model !== 'string' ||
+      typeof raw.generatedAt !== 'string' || !Number.isInteger(raw.analyzedFindings) ||
+      !Number.isInteger(raw.omittedFindings) || typeof raw.analysis !== 'string') {
+    throw invalidResponseError('campos de análise de IA ausentes');
+  }
+  return raw as unknown as AiAnalysisResult;
+}
+
+export async function getAiCapability(signal?: AbortSignal): Promise<AiCapability> {
+  return parseAiCapability((await api.get('/ai/capability', { signal })).data);
+}
+
+export async function requestAiAnalysis(scanId: number, signal?: AbortSignal): Promise<AiAnalysisResult> {
+  return parseAiAnalysis((await api.post(`/scans/${scanId}/ai-analysis`, {}, {
+    signal,
+    timeout: 60_000,
+  })).data);
+}

@@ -20,10 +20,25 @@ spring:
     password: ${SMTP_PASSWORD:}
 
 websec:
+  scans:
+    max-submissions-per-hour-per-owner: ${WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_OWNER:5}
+    max-active-per-owner: ${WEBSEC_SCAN_MAX_ACTIVE_PER_OWNER:2}
+    max-submissions-per-hour-per-actor: ${WEBSEC_SCAN_MAX_SUBMISSIONS_PER_HOUR_PER_ACTOR:20}
+    max-active-per-actor: ${WEBSEC_SCAN_MAX_ACTIVE_PER_ACTOR:5}
+    egress-proxy-host: ${WEBSEC_EGRESS_PROXY_HOST:}
+    egress-proxy-port: ${WEBSEC_EGRESS_PROXY_PORT:3128}
+    dns-resolver-host: ${WEBSEC_DNS_RESOLVER_HOST:}
+    dns-resolver-port: ${WEBSEC_DNS_RESOLVER_PORT:5353}
   reports:
     email-enabled: ${WEBSEC_REPORTS_EMAIL_ENABLED:false}
+  ai:
+    enabled: ${WEBSEC_AI_ENABLED:false}
+    api-key: ${GROQ_API_KEY:}
+    model: ${WEBSEC_AI_MODEL:qwen/qwen3.8-27b}
+    timeout-ms: ${WEBSEC_AI_TIMEOUT_MS:45000}
+    max-findings: ${WEBSEC_AI_MAX_FINDINGS:10}
   jwt:
-    secret: ${JWT_SECRET:troque-este-segredo-em-producao-troque-este-segredo}
+    secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:900000}
   refresh:
     cookie-secure: ${WEBSEC_REFRESH_COOKIE_SECURE:true}

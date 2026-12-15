@@ -18,14 +18,14 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set a temporary random JWT_SECRET}
       WEBSEC_DEV_BYPASS_ENABLED: "false"
       WEBSEC_CORS_ORIGINS: http://127.0.0.1:5173
-    ports: !override
-      - "127.0.0.1:8080:8080"
 
   frontend:
     build:
       args:
-        VITE_API_URL: http://127.0.0.1:8080/api
+        VITE_API_URL: /api
         APP_REVISION: ${APP_REVISION:?Set APP_REVISION to the approved commit SHA}
+    environment:
+      VITE_API_URL: /api
     ports: !override
       - "127.0.0.1:5173:5173"
 

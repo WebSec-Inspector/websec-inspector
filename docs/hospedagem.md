@@ -38,6 +38,26 @@ na rede dos containers. A administração utiliza SSH com autenticação por cha
 Volumes persistentes armazenam banco, fila, relatórios e dados do Caddy.
 Os serviços têm limites de CPU e memória, rotação de logs e reinício automático.
 
+### Política de egress do scanner
+
+A composição versionada nesta branch separa `zap`, `backend`, `scan-egress` e
+`backend-egress` em redes internas distintas. O ZAP não compartilha a rede da
+API e não recebe uma rede bridge com Internet; ele alcança alvos apenas pelo
+proxy HTTP/CONNECT `scan-egress`. O backend também não recebe rota direta de
+Internet e usa somente `backend-egress` para a verificação HTTP do domínio.
+Cada proxy tem sua própria rede de saída. Ambos resolvem e validam o DNS,
+rejeitam endereços locais, especiais ou reservados, limitam as conexões HTTP e
+HTTPS às portas 80 e 443 e conecta ao endereço IP que validou. Redirecionamentos
+do ZAP passam novamente pelo proxy. A exceção para fixtures locais está fixa
+como desabilitada no Compose de produção.
+
+Esse é o estado do repositório, não uma afirmação de que a VM já recebeu a
+mudança. A revisão operacional de 11/12/2026 registrou varreduras públicas
+bloqueadas e o deploy automático ainda pendente de credenciais/acesso ao GHCR
+e ativação do temporizador. Mantenha o bloqueio até implantar uma imagem
+identificada pelo SHA validado e confirmar, na VM, uma varredura autorizada pela
+rota do proxy, a ausência de saída direta do ZAP e o bloqueio de destino privado.
+
 O hostname gratuito `sslip.io` resolve para o endereço público da instância.
 Se a instância for parada e iniciada novamente, o IP automático pode mudar;
 nesse caso, o link público, a configuração do servidor e o destino do deploy

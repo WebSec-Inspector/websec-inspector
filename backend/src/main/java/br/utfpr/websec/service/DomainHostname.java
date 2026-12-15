@@ -1,13 +1,11 @@
 package br.utfpr.websec.service;
 
 import java.net.IDN;
-import java.net.InetAddress;
 import java.net.URI;
-import java.net.UnknownHostException;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Shared hostname validation for explicit domain registration and scans. */
+/** Syntax and canonicalization only; DNS and HTTP proof use the restricted egress path. */
 public final class DomainHostname {
     private static final Pattern SCHEME = Pattern.compile("^[a-z][a-z0-9+.-]*:.*$", Pattern.CASE_INSENSITIVE);
     private static final Pattern LABEL = Pattern.compile("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
@@ -46,13 +44,4 @@ public final class DomainHostname {
         return result;
     }
 
-    public static void ensureExists(String hostname) {
-        try { InetAddress.getAllByName(hostname); }
-        catch (UnknownHostException ex) {
-            try { InetAddress.getAllByName("www." + hostname); }
-            catch (UnknownHostException ignored) {
-                throw new IllegalArgumentException("O domínio \"" + hostname + "\" não foi encontrado. Verifique se a URL está correta.");
-            }
-        }
-    }
 }
