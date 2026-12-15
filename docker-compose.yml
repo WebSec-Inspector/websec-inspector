@@ -281,7 +281,7 @@ services:
     ports:
       - "127.0.0.1:8025:8025" # UI web para inspecionar e-mails enviados em Dev
       - "127.0.0.1:1025:1025"
-    networks: [app_internal]
+    networks: [default, app_internal]
 
   prometheus:
     image: prom/prometheus
